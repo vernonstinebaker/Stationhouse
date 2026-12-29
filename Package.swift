@@ -9,7 +9,9 @@ let package = Package(
     ],
     products: [
         .library(name: "StationhouseKit", targets: ["StationhouseKit"]),
-        .executable(name: "stationhouse-collector", targets: ["StationhouseCollector"])
+        .library(name: "StationhouseUI", targets: ["StationhouseUI"]),
+        .executable(name: "stationhouse-collector", targets: ["StationhouseCollector"]),
+        .executable(name: "StationhouseApp", targets: ["StationhouseApp"])
     ],
     targets: [
         .target(
@@ -17,10 +19,22 @@ let package = Package(
             path: "Sources/StationhouseKit",
             swiftSettings: [.swiftLanguageMode(.v6)]
         ),
+        .target(
+            name: "StationhouseUI",
+            dependencies: ["StationhouseKit"],
+            path: "Sources/StationhouseUI",
+            swiftSettings: [.swiftLanguageMode(.v6)]
+        ),
         .executableTarget(
             name: "StationhouseCollector",
             dependencies: ["StationhouseKit"],
             path: "Sources/StationhouseCollector",
+            swiftSettings: [.swiftLanguageMode(.v6)]
+        ),
+        .executableTarget(
+            name: "StationhouseApp",
+            dependencies: ["StationhouseKit", "StationhouseUI"],
+            path: "Sources/StationhouseApp",
             swiftSettings: [.swiftLanguageMode(.v6)]
         ),
         .testTarget(

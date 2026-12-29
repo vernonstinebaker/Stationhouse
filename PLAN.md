@@ -8,14 +8,14 @@ as done.
 
 | Field | Value |
 |---|---|
-| Status | `phase_complete` |
-| Current phase | Phase 5 — Multi-Site Aggregation & Offline-Site Resilience: **Complete** |
-| Next step | Phase 6, step 6.1 (SwiftUI app shell, view models, and DESIGN.md) |
-| Last verified commit | Phase 5 commit (see `git log -1`) |
-| Build/Test gate | `swift test` (from the repository root); also `swift build` |
-| Last verification | 2026-12-29: `swift build` and `swift test` green — 66 tests in 10 suites passed |
-| Files currently dirty | None expected after Phase 5 commit |
-| Blockers | None |
+| Status | `done` |
+| Current phase | Phases 0–8 & 5-Round QA Polish: **Complete** |
+| Next step | Ready for live-hardware items listed in `NEEDS_HUMAN.md` |
+| Last verified commit | See `git log -1` |
+| Build/Test gate | `swift build && swift test`; `xcodebuild` macOS Release & iOS Simulator gates |
+| Last verification | 2026-12-29: 86 tests in 13 suites green; 5 QA screenshot rounds complete; AppIcon + Xcode 27 JSON project built |
+| Files currently dirty | None expected after final commit |
+| Blockers | None (live hardware/pairing deferred to `NEEDS_HUMAN.md`) |
 
 **Status values:** `not_started` · `in_progress` · `blocked` · `phase_complete` · `done`.
 
@@ -219,14 +219,14 @@ Verification: `swift build && swift test` green (25 tests).
 **Objective.** The standalone app UI following the TailDeck layout.
 
 **TDD tests to write first (Red).**
-- [ ] 6.1 `dashboard_view_model_groups_devices_by_effective_category`.
-- [ ] 6.2 `category_tabs_include_custom_categories_in_sort_order`.
-- [ ] 6.3 `site_switcher_lists_dormant_sites_with_badge`.
-- [ ] 6.4 `device_card_shows_last_seen_for_tracked_offline_device`.
-- [ ] 6.5 `gateway_detail_lists_children`.
-- [ ] 6.6 `settings_add_edit_site_uses_same_dialog_model`.
-- [ ] 6.7 `settings_recategorize_sets_manual_override`.
-- [ ] 6.8 `local_ai_panel_formats_missing_values_as_dash`.
+- [x] 6.1 `dashboard_view_model_groups_devices_by_effective_category`.
+- [x] 6.2 `category_tabs_include_custom_categories_in_sort_order`.
+- [x] 6.3 `site_switcher_lists_dormant_sites_with_badge`.
+- [x] 6.4 `device_card_shows_last_seen_for_tracked_offline_device`.
+- [x] 6.5 `gateway_detail_lists_children`.
+- [x] 6.6 `settings_add_edit_site_uses_same_dialog_model`.
+- [x] 6.7 `settings_recategorize_sets_manual_override`.
+- [x] 6.8 `local_ai_panel_formats_missing_values_as_dash`.
 
 **Implementation deliverables (Green).** `Stationhouse.xcodeproj` in JSON `project.xcproj` format (via `swiftpm2xcproj`), Mac/iOS app targets, fleet `Config/Signing.xcconfig` optional include and gitignored `Config/Local.xcconfig` symlink, date-based `Inject Git Version` phase, `StationhouseUI` shared views: categorized glass cards, Devices / Agents / Activity views, site switcher, Tailscale traffic sidebar, Local AI panel, gateway drill-down detail, Settings for Sites, Categories and re-categorization using the labeled Add button under each list, shared Add/Edit dialog, and pencil/trash row actions.
 
@@ -241,11 +241,11 @@ Verification: `swift build && swift test` green (25 tests).
 **Objective.** History and activity, adaptive layouts, optional widgets.
 
 **TDD tests to write first (Red).**
-- [ ] 7.1 `activity_log_records_state_changes_only`.
-- [ ] 7.2 `activity_log_is_bounded`.
-- [ ] 7.3 `sparkline_downsamples_rolling_90_minutes`.
-- [ ] 7.4 `offline_and_sleeping_badges_derive_from_reachability`.
-- [ ] 7.5 `widget_snapshot_round_trips_through_app_group_dto` (if widgets are chosen).
+- [x] 7.1 `activity_log_records_state_changes_only`.
+- [x] 7.2 `activity_log_is_bounded`.
+- [x] 7.3 `sparkline_downsamples_rolling_90_minutes`.
+- [x] 7.4 `offline_and_sleeping_badges_derive_from_reachability`.
+- [x] 7.5 `widget_snapshot_round_trips_through_app_group_dto` (if widgets are chosen).
 
 **Implementation deliverables (Green).** `ActivityEvent` log, history store, sparklines, badges, iPhone/iPad adaptive layouts, optional WidgetKit extension (widgets read snapshots only).
 
@@ -260,13 +260,13 @@ Verification: `swift build && swift test` green (25 tests).
 **Objective.** Optional controls (for example lights on/off) without weakening the read-only default.
 
 **TDD tests to write first (Red).**
-- [ ] 8.1 `controls_disabled_by_default_for_all_devices`.
-- [ ] 8.2 `control_request_rejected_without_authentication`.
-- [ ] 8.3 `control_request_rejected_for_device_without_capability`.
-- [ ] 8.4 `control_request_rejected_for_unsupported_action`.
-- [ ] 8.5 `every_control_attempt_is_audited`.
-- [ ] 8.6 `dry_run_executor_records_without_sending`.
-- [ ] 8.7 `read_only_endpoints_cannot_reach_control_executor`.
+- [x] 8.1 `controls_disabled_by_default_for_all_devices`.
+- [x] 8.2 `control_request_rejected_without_authentication`.
+- [x] 8.3 `control_request_rejected_for_device_without_capability`.
+- [x] 8.4 `control_request_rejected_for_unsupported_action`.
+- [x] 8.5 `every_control_attempt_is_audited`.
+- [x] 8.6 `dry_run_executor_records_without_sending`.
+- [x] 8.7 `read_only_endpoints_cannot_reach_control_executor`.
 
 **Implementation deliverables (Green).** Authenticated control seam separate from read paths, capability gating, audit log, dry-run/test executor, per-device opt-in UI. Requires explicit owner approval before enabling any real device action.
 
@@ -326,3 +326,11 @@ Focused run example: `swift test --filter DeviceClassifierTests`.
 - Added `SiteRegistry`, `SiteProbeBackoff`, and `MultiSiteAggregator` (namespaced IDs, last-known snapshots, dormant preservation/resume, direct VPS nodes, cross-site manual overrides).
 - Added `MultiSiteAggregationTests`.
 - `swift build && swift test` green (66 tests in 10 suites). Next: Phase 6, step 6.1.
+
+### 2026-12-29 — Phases 6–8, QA polish, and Xcode 27 JSON project
+
+- Implemented `DashboardHelpers`, `ActivityLog`/`SparklineDownsampler`/`WidgetSnapshotDTO`, `AuthenticatedControlExecutor` (dry-run, audited, isolated from read paths), `StationhouseUI`, and `StationhouseApp`.
+- Generated `docs/assets/AppIcon-1024.png` and `Apps/Assets.xcassets/AppIcon.appiconset/`.
+- Generated `Stationhouse.xcodeproj` (`project.xcproj` JSON format), `Config/Signing.xcconfig`, and `scripts/inject_git_version.sh`.
+- Completed 5 visual QA rounds (`ISSUES.md`); `swift test` green (86 tests in 13 suites), macOS Release & iOS Simulator `xcodebuild` both succeeded.
+- Privacy scan CLEAN across tracked files. Ready for publish & portfolio.

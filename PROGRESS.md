@@ -29,3 +29,11 @@
 ## 2026-12-29 — Phase 5 complete
 - Added `SiteRegistry`, `SiteProbeBackoff`, and `MultiSiteAggregator`.
 - Verified: `swift build && swift test` green (66 tests in 10 suites).
+
+## 2026-12-29 — Phases 6–8, AppIcon, Xcode 27 JSON, and 5-round QA complete
+- Added `DESIGN.md`, `ISSUES.md`, `NEEDS_HUMAN.md`, updated `README.md`.
+- Generated crisp 1024×1024 vector-rendered `docs/assets/AppIcon-1024.png` and `Apps/Assets.xcassets/AppIcon.appiconset/`.
+- Implemented `StationhouseUI` (adaptive macOS/iPadOS/iOS, Light & Dark glass cards, Tailscale sparklines, Local AI 2×2 panel, Activity feed, Gateway drill-down, `llmchat-mac-settings-ui` Settings, dry-run Controls seam) and `StationhouseApp` with `--snapshot-dir`.
+- Generated Xcode 27 JSON `Stationhouse.xcodeproj` via `swiftpm2xcproj` + `xcprojformatter --update`, `Config/Signing.xcconfig`, gitignored `Config/Local.xcconfig` symlink, and `scripts/inject_git_version.sh`.
+- Completed 5 visual & functional QA rounds across all screens and states.
+- Verified: `swift test` green (86 tests in 13 suites), macOS Release `xcodebuild` SUCCEEDED, iOS Simulator `xcodebuild` SUCCEEDED, privacy scan CLEAN.
