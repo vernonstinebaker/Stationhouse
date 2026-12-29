@@ -17,3 +17,7 @@
 ## 2026-12-29 — Phase 2 complete
 - Added `StatV2Parser`, `HTTPFetching`, `LocalAIModels`, `LocalAIProbe`, and `Fixtures/stat_v2_golden.txt`.
 - Verified: 43 tests in 7 suites passing; LocalAI GET-only mutation caught.
+
+## 2026-12-29 — Phase 3 complete
+- Added `RingBuffer`, `TailscaleStatus`, `TrafficSampler`, `TailscaleService`, and `Fixtures/tailscale_status_golden.json`.
+- Verified: 50 tests in 8 suites passing.

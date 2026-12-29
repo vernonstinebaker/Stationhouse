@@ -1,0 +1,58 @@
+{
+  "Version": "1.80.0",
+  "Self": {
+    "ID": "node-self",
+    "HostName": "desk-mini",
+    "DNSName": "desk-mini.example.invalid.",
+    "OS": "macOS",
+    "Online": true,
+    "RxBytes": 1000000,
+    "TxBytes": 500000,
+    "ExitNode": false,
+    "ExitNodeOption": false
+  },
+  "Peer": {
+    "peer-key-1": {
+      "ID": "node-spark",
+      "HostName": "compute-node",
+      "DNSName": "compute-node.example.invalid.",
+      "OS": "linux",
+      "Online": true,
+      "Active": true,
+      "CurAddr": "198.51.100.12:41641",
+      "Relay": "lax",
+      "RxBytes": 2000000,
+      "TxBytes": 800000,
+      "ExitNode": false,
+      "ExitNodeOption": true
+    },
+    "peer-key-2": {
+      "ID": "node-vps",
+      "HostName": "remote-vps",
+      "DNSName": "remote-vps.example.invalid.",
+      "OS": "linux",
+      "Online": true,
+      "Active": true,
+      "CurAddr": "",
+      "Relay": "sin",
+      "RxBytes": 300000,
+      "TxBytes": 120000,
+      "ExitNode": true,
+      "ExitNodeOption": true
+    },
+    "peer-key-3": {
+      "ID": "node-laptop",
+      "HostName": "travel-air",
+      "DNSName": "travel-air.example.invalid.",
+      "OS": "macOS",
+      "Online": false,
+      "Active": false,
+      "CurAddr": "",
+      "Relay": "",
+      "RxBytes": 50000,
+      "TxBytes": 25000,
+      "ExitNode": false,
+      "ExitNodeOption": false
+    }
+  }
+}

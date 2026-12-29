@@ -9,12 +9,12 @@ as done.
 | Field | Value |
 |---|---|
 | Status | `phase_complete` |
-| Current phase | Phase 2 — Existing Telemetry & Local AI Adapter Layer: **Complete** |
-| Next step | Phase 3, step 3.1 (Tailscale status golden fixture and parser tests) |
-| Last verified commit | Phase 2 commit (see `git log -1`) |
+| Current phase | Phase 3 — Tailscale Mesh & Traffic Sparkline Collector: **Complete** |
+| Next step | Phase 4, step 4.1 (mDNS records mapping and LAN prober tests) |
+| Last verified commit | Phase 3 commit (see `git log -1`) |
 | Build/Test gate | `swift test` (from the repository root); also `swift build` |
-| Last verification | 2026-12-29: `swift build` and `swift test` green — 43 tests in 7 suites passed; GET-only mutation caught |
-| Files currently dirty | None expected after Phase 2 commit |
+| Last verification | 2026-12-29: `swift build` and `swift test` green — 50 tests in 8 suites passed |
+| Files currently dirty | None expected after Phase 3 commit |
 | Blockers | None |
 
 **Status values:** `not_started` · `in_progress` · `blocked` · `phase_complete` · `done`.
@@ -154,13 +154,13 @@ Verification: `swift build && swift test` green (25 tests).
 **Objective.** Turn `tailscale status --json` samples into peer status and traffic sparklines.
 
 **TDD tests to write first (Red).**
-- [ ] 3.1 `tailscale_status_parses_golden_fixture` — synthetic `Fixtures/tailscale_status_golden.json` with fake names.
-- [ ] 3.2 `peer_path_direct_vs_relay_vs_offline`.
-- [ ] 3.3 `exit_node_flag_detected`.
-- [ ] 3.4 `traffic_delta_between_samples_computes_rate`.
-- [ ] 3.5 `traffic_counter_reset_does_not_produce_negative_rate`.
-- [ ] 3.6 `ring_buffer_keeps_rolling_90_minutes_at_10s`.
-- [ ] 3.7 `missing_tailscale_binary_reports_unavailable`.
+- [x] 3.1 `tailscale_status_parses_golden_fixture` — synthetic `Fixtures/tailscale_status_golden.json` with fake names.
+- [x] 3.2 `peer_path_direct_vs_relay_vs_offline`.
+- [x] 3.3 `exit_node_flag_detected`.
+- [x] 3.4 `traffic_delta_between_samples_computes_rate`.
+- [x] 3.5 `traffic_counter_reset_does_not_produce_negative_rate`.
+- [x] 3.6 `ring_buffer_keeps_rolling_90_minutes_at_10s`.
+- [x] 3.7 `missing_tailscale_binary_reports_unavailable`.
 
 **Implementation deliverables (Green).** `TailscaleStatus` decoder, `TailscaleStatusProviding` protocol (process-backed implementation isolated outside the Kit or behind the protocol), `TrafficSampler`, fixed-capacity `RingBuffer`, peer-to-`DeviceNode` mapping.
 
@@ -308,3 +308,9 @@ Focused run example: `swift test --filter DeviceClassifierTests`.
 - Added `Fixtures/stat_v2_golden.txt` and `TelemetryAndLocalAIAdapterTests`.
 - Restored `DeviceClassifier.swift` Phase 1 changes that had been reverted by the earlier mutation check checkout.
 - `swift test` green (43 tests in 7 suites); mutation check on `LocalAIProbe` GET-only invariant caught. Next: Phase 3, step 3.1.
+
+### 2026-12-29 — Phase 3 Tailscale mesh & traffic sparkline collector
+
+- Added `RingBuffer`, `TailscaleStatus`/`TailscalePeer`/`TailscalePeerPath`, `TrafficSampler`/`TrafficSample`, and `TailscaleService`/`TailscaleStatusProviding`.
+- Added synthetic `Fixtures/tailscale_status_golden.json` (RFC 5737 / `.example.invalid` only) and `TailscaleAndTrafficTests`.
+- `swift test` green (50 tests in 8 suites). Next: Phase 4, step 4.1.
