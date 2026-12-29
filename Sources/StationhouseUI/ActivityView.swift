@@ -11,13 +11,9 @@ public struct ActivityView: View {
     public var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Activity")
-                        .font(.system(size: 26, weight: .bold, design: .rounded))
-                    Text("Reachability state transitions recorded across all sites.")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                }
+                Text("Reachability state transitions recorded across all sites.")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
 
                 if viewModel.activityEvents.isEmpty {
                     GlassCard(cornerRadius: 16, padding: 28) {

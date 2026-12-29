@@ -13,7 +13,7 @@ as done.
 | Next step | Ready for live-hardware items listed in `NEEDS_HUMAN.md` |
 | Last verified commit | See `git log -1` |
 | Build/Test gate | `swift build && swift test`; `xcodebuild` macOS Release & iOS Simulator gates |
-| Last verification | 2026-12-29: 86 tests in 13 suites green; 5 QA screenshot rounds complete; AppIcon + Xcode 27 JSON project built |
+| Last verification | 2026-12-29: 149 tests passing (96.68% `StationhouseKit` line coverage), 0 warnings; macOS signed bundle + iOS Simulator green; dual-Mac live verified |
 | Files currently dirty | None expected after final commit |
 | Blockers | None (live hardware/pairing deferred to `NEEDS_HUMAN.md`) |
 

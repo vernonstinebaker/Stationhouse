@@ -52,6 +52,7 @@ public struct LiveProbeResult: Sendable {
     public var telemetryByDeviceID: [String: StatV2Snapshot]
     public var arpEntries: [ARPEntry]
     public var bonjourRecords: [MDNSServiceRecord]
+    public var miioDevices: [MiIODeviceRecord]
     public var latencyMSByDeviceID: [String: Double]
     public var capturedAt: Date
 
@@ -61,6 +62,7 @@ public struct LiveProbeResult: Sendable {
         telemetryByDeviceID: [String: StatV2Snapshot] = [:],
         arpEntries: [ARPEntry] = [],
         bonjourRecords: [MDNSServiceRecord] = [],
+        miioDevices: [MiIODeviceRecord] = [],
         latencyMSByDeviceID: [String: Double] = [:],
         capturedAt: Date = Date()
     ) {
@@ -69,6 +71,7 @@ public struct LiveProbeResult: Sendable {
         self.telemetryByDeviceID = telemetryByDeviceID
         self.arpEntries = arpEntries
         self.bonjourRecords = bonjourRecords
+        self.miioDevices = miioDevices
         self.latencyMSByDeviceID = latencyMSByDeviceID
         self.capturedAt = capturedAt
     }
@@ -132,11 +135,13 @@ public actor LiveDataProvider {
         }()
         async let aiTask = aiProbe.probeAll(aiEndpoints, now: now)
         async let bonjourTask = DeepLANProbe.browseBonjour(timeoutSeconds: 1.4)
+        async let miioTask = DeepLANProbe.discoverMiIODevices(timeoutSeconds: 0.8)
         var arpEntries = DeepLANProbe.readARPTable()
 
         let tsState = await tsTask
         let probedAI = await aiTask
         let bonjourRecords = await bonjourTask
+        let miioDevices = await miioTask
         let aiStatuses = probedAI.filter { $0.health != .unreachable || $0.endpointID == "local-mlx" }
 
         // Best-effort reverse DNS on up to 16 ARP entries for cross-protocol dedup
@@ -177,6 +182,7 @@ public actor LiveDataProvider {
             telemetryByDeviceID: telemetry,
             arpEntries: arpEntries,
             bonjourRecords: bonjourRecords,
+            miioDevices: miioDevices,
             latencyMSByDeviceID: latencies,
             capturedAt: now
         )

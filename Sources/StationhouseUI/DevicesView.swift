@@ -173,17 +173,34 @@ public struct DevicesView: View {
                                                 .monospacedDigit()
                                         }
                                     }
+                                    if peer.isOnline,
+                                       let peerSamples = viewModel.trafficSeriesByPeer[peer.id],
+                                       peerSamples.count >= 2 {
+                                        SparklineView(
+                                            values: peerSamples.map(\.rxBytesPerSecond),
+                                            strokeColor: StationhousePalette.accentBright,
+                                            height: 18
+                                        )
+                                    }
                                 }
                                 .padding(.vertical, 3)
                             }
                         }
 
                         if !viewModel.trafficSeries.isEmpty {
-                            SparklineView(
-                                values: viewModel.trafficSeries.map(\.rxBytesPerSecond),
-                                strokeColor: StationhousePalette.accentBright,
-                                height: 34
-                            )
+                            Divider()
+                                .opacity(0.35)
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text("AGGREGATE TRAFFIC")
+                                    .font(.system(size: 9, weight: .bold, design: .rounded))
+                                    .tracking(0.5)
+                                    .foregroundStyle(.tertiary)
+                                SparklineView(
+                                    values: viewModel.trafficSeries.map(\.rxBytesPerSecond),
+                                    strokeColor: StationhousePalette.accentBright,
+                                    height: 34
+                                )
+                            }
                         }
 
                         if !viewModel.isDemoMode {
@@ -333,10 +350,16 @@ struct DeviceCardView: View {
 
                     // Live telemetry / latency / last-seen footer
                     if let telemetry {
-                        HStack(spacing: 10) {
-                            metricInline("CPU", DashboardFormatting.formatPercent(telemetry.cpuPercent))
-                            metricInline("GPU", DashboardFormatting.formatPercent(telemetry.gpuPercent))
-                            metricInline("MEM", telemetry.memUsedMB.map { "\($0 / 1024)G" } ?? "--")
+                        VStack(alignment: .leading, spacing: 6) {
+                            HStack(spacing: 10) {
+                                metricInline("CPU", DashboardFormatting.formatPercent(telemetry.cpuPercent))
+                                metricInline("GPU", DashboardFormatting.formatPercent(telemetry.gpuPercent))
+                                metricInline("MEM", telemetry.memUsedMB.map { "\($0 / 1024)G" } ?? "--")
+                            }
+                            HStack(spacing: 8) {
+                                utilizationBar(percent: telemetry.cpuPercent, tint: StationhousePalette.accentBright)
+                                utilizationBar(percent: telemetry.gpuPercent, tint: .orange)
+                            }
                         }
                     } else if let latencyMS {
                         HStack(spacing: 6) {
@@ -392,6 +415,23 @@ struct DeviceCardView: View {
                 .monospacedDigit()
                 .foregroundStyle(.primary)
         }
+    }
+
+    private func utilizationBar(percent: UInt8?, tint: Color) -> some View {
+        let clamped = max(0.0, min(Double(percent ?? 0) / 100.0, 1.0))
+        return GeometryReader { proxy in
+            ZStack(alignment: .leading) {
+                Capsule()
+                    .fill(Color.primary.opacity(0.10))
+                if percent != nil {
+                    Capsule()
+                        .fill(tint)
+                        .frame(width: max(2, proxy.size.width * clamped))
+                }
+            }
+        }
+        .frame(height: 3)
+        .accessibilityHidden(true)
     }
 }
 

@@ -93,6 +93,7 @@ public final class StationhouseViewModel {
     public var classifier: DeviceClassifier
     public var tailscalePeers: [TailscalePeer]
     public var trafficSeries: [TrafficSample]
+    public var trafficSeriesByPeer: [String: [TrafficSample]] = [:]
     public var telemetryByDevice: [String: StatV2Snapshot]
     public var latencyMSByDevice: [String: Double] = [:]
     public var arpEntryCount: Int = 0
@@ -129,8 +130,25 @@ public final class StationhouseViewModel {
             self.sites = DemoFixtureData.sites()
             self.devices = DemoFixtureData.devices()
             self.classifier = DeviceClassifier()
-            self.tailscalePeers = DemoFixtureData.tailscalePeers()
-            self.trafficSeries = DemoFixtureData.trafficSeries()
+            let demoPeers = DemoFixtureData.tailscalePeers()
+            let demoSeries = DemoFixtureData.trafficSeries()
+            self.tailscalePeers = demoPeers
+            self.trafficSeries = demoSeries
+            var byPeer: [String: [TrafficSample]] = [:]
+            for (idx, peer) in demoPeers.enumerated() where peer.isOnline {
+                let phase = Double(idx) * 1.4
+                let scale = idx == 1 ? 1.15 : (idx == 2 ? 0.65 : 0.45)
+                byPeer[peer.id] = demoSeries.enumerated().map { sIdx, sample in
+                    let t = Double(sIdx)
+                    let mod = 0.55 + 0.45 * sin(t * 0.35 + phase)
+                    return TrafficSample(
+                        timestamp: sample.timestamp,
+                        rxBytesPerSecond: sample.rxBytesPerSecond * scale * mod,
+                        txBytesPerSecond: sample.txBytesPerSecond * scale * (1.15 - mod * 0.4)
+                    )
+                }
+            }
+            self.trafficSeriesByPeer = byPeer
             self.telemetryByDevice = DemoFixtureData.telemetryByDevice()
             self.localAIStatuses = DemoFixtureData.localAIStatuses()
             self.activityEvents = DemoFixtureData.activityEvents()
@@ -275,6 +293,14 @@ public final class StationhouseViewModel {
                 let allPeers = [status.selfPeer] + status.peers
                 tailscalePeers = allPeers
                 trafficSeries = await liveProvider.aggregateTrafficSeries(for: allPeers)
+                var byPeer: [String: [TrafficSample]] = [:]
+                for peer in allPeers where peer.isOnline {
+                    let samples = await liveProvider.trafficSeries(for: peer.id)
+                    if !samples.isEmpty {
+                        byPeer[peer.id] = samples
+                    }
+                }
+                trafficSeriesByPeer = byPeer
 
                 if let idx = sites.firstIndex(where: { $0.id == "site-tailnet" }) {
                     sites[idx] = SiteReachability.afterSuccessfulProbe(sites[idx], at: sampleTime)
@@ -330,16 +356,31 @@ public final class StationhouseViewModel {
         // 2. Live kernel ARP / neighbor table hosts (wired & Wi-Fi LAN)
         for entry in result.arpEntries {
             let vendor = DeepLANProbe.vendorHint(forMAC: entry.macAddress)
+            let isGatewayIP = entry.ipAddress.hasSuffix(".1")
             let inferredKind: DeviceKind = {
                 if let v = vendor?.lowercased() {
-                    if v.contains("ubiquiti") || v.contains("asus") || v.contains("tp-link") || v.contains("netgear") { return .router }
-                    if v.contains("synology") || v.contains("qnap") || v.contains("terramaster") { return .nas }
-                    if v.contains("raspberry") { return .singleBoardComputer }
-                    if v.contains("xiaomi") || v.contains("aqara") || v.contains("espressif") || v.contains("hue") { return .bluetoothController }
-                    if v.contains("nest") || v.contains("resideo") { return .sensor }
+                    if v.contains("xiaomi") || v.contains("imilab") || v.contains("lumi") || v.contains("aqara") || v.contains("mijia") {
+                        return .bluetoothController
+                    }
+                    if v.contains("roborock") || v.contains("dreame") || v.contains("zhimi") || v.contains("viomi") || v.contains("yeelight") || v.contains("lierda") || v.contains("hue") {
+                        return .smartHome
+                    }
+                    if v.contains("xunlong") || v.contains("orangepi") || v.contains("radxa") || v.contains("raspberry") {
+                        return .singleBoardComputer
+                    }
+                    if v.contains("espressif") || v.contains("nest") || v.contains("resideo") || v.contains("ecobee") {
+                        return .sensor
+                    }
+                    if v.contains("synology") || v.contains("qnap") || v.contains("terramaster") {
+                        return .nas
+                    }
+                    if v.contains("ubiquiti") || v.contains("asus") || v.contains("tp-link") || v.contains("netgear") || v.contains("cisco") {
+                        return isGatewayIP ? .router : .accessPoint
+                    }
                     if v.contains("sonos") { return .smartSpeaker }
+                    if v.contains("apple") { return .computer }
                 }
-                return .hub
+                return isGatewayIP ? .router : .unknown
             }()
             let shortOctet = (entry.ipAddress.split(separator: ".").last).map(String.init) ?? "LAN"
             let displayName = entry.hostname ?? vendor.map { "\($0) (.\(shortOctet))" } ?? "LAN Host .\(shortOctet)"
@@ -404,6 +445,23 @@ public final class StationhouseViewModel {
             ))
         }
 
+        // 3b. Read-only MiIO hello-discovered Xiaomi hubs (merges onto ARP entry by IP)
+        for rec in result.miioDevices {
+            observations.append(DiscoveryObservation(
+                stableID: "miio-\(rec.deviceIDHex)",
+                siteID: "site-local",
+                name: "Xiaomi Hub (\(rec.deviceIDHex.suffix(4)))",
+                ipAddresses: [rec.ipAddress],
+                hardware: "\(rec.ipAddress) · Xiaomi MiIO Hub",
+                vendor: "Xiaomi",
+                kind: .bluetoothController,
+                reachability: .online,
+                lastSeen: sampleTime,
+                isTrackWhenOffline: true,
+                source: "miio"
+            ))
+        }
+
         // 4. Live Local AI server node (merges onto self-host peer via `isSelfHost`)
         if result.aiStatuses.contains(where: { $0.health == .healthy }) {
             let loadedNames = result.aiStatuses.flatMap(\.loadedModels).map(\.id)
@@ -431,7 +489,7 @@ public final class StationhouseViewModel {
 
         if !merged.isEmpty {
             devices = merged
-            if let siteID = selectedSiteID, scopedDevices.isEmpty {
+            if selectedSiteID != nil, scopedDevices.isEmpty {
                 selectedSiteID = nil
             }
         }

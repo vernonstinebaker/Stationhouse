@@ -11,13 +11,9 @@ public struct AgentsView: View {
     public var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Agents & Mesh")
-                        .font(.system(size: 26, weight: .bold, design: .rounded))
-                    Text("Read-only telemetry agents and Tailscale peer paths with rolling 90-minute traffic.")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                }
+                Text("Read-only telemetry agents and Tailscale peer paths with rolling 90-minute traffic.")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
 
                 // Traffic Sparkline Card
                 GlassCard(cornerRadius: 16, padding: 16) {
@@ -127,14 +123,10 @@ public struct LocalAIView: View {
     public var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                HStack(alignment: .firstTextBaseline) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("Local AI")
-                            .font(.system(size: 26, weight: .bold, design: .rounded))
-                        Text("Metadata-only probes (/v1/models, /api/tags, /props, /health). Never loads or wakes a model.")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                    }
+                HStack(alignment: .center) {
+                    Text("Metadata-only probes (/v1/models, /api/tags, /props, /health). Never loads or wakes a model.")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
                     Spacer()
                     StatusPill("Read-Only", color: StationhousePalette.accent)
                 }

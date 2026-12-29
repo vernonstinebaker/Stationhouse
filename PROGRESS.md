@@ -60,3 +60,15 @@
 - Verified live on `store.json` (67 → 62 devices): 0 fake HomePods, 0 Macs misclassified as Apple TVs, 1 merged TerraMaster NAS, 1 `HomePodSensor` classified as `sensor`.
 - Tests: 143 test functions passing (131 `StationhouseKitTests` + 12 `StationhouseUITests`), **97.18% line coverage** on `StationhouseKit`.
 - Deployed and verified on both Macs (`PID 55555` local, `PID 75529` `vdsmacbookair`).
+
+## 2026-12-29 — IEEE OUI DB, read-only MiIO discovery, ARP fix, UI polish & collector poll loop
+- Bundled full public IEEE `oui.csv` (37,971 entries) in `Sources/StationhouseUI/Resources/oui.csv` and copied into `Contents/Resources/oui.csv` by `scripts/build_app_bundle.sh`; added thread-safe `OUIDatabase` with quoted CSV parsing and vendor shortening (`Xiaomi / Imilab`, `OrangePi (Xunlong)`, `Lierda IoT`, `TP-Link`, etc.).
+- Fixed `DeepLANProbe.vendorHint(forMAC:)` to consult `OUIDatabase.shared` first (also correcting the old hardcoded `6C3B6B` typo to `Routerboard.com`). Added `_miio._udp` and `_googlecast._tcp` to Bonjour browse, plus strictly read-only UDP 54321 32-byte hello broadcast `discoverMiIODevices`.
+- Scoped `readARPTable()` to `#if os(macOS)` so iOS Simulator builds cleanly (`IOS BUILD SUCCEEDED`).
+- Fixed ARP default classification in `StationhouseViewModel` (unknown hosts default to `.unknown`/`.genericNode` instead of `.hub`/`.networkSwitch`; `.1` -> `.router`; Xiaomi/Imilab/Lumi/Aqara/Mijia -> `.bluetoothController`; Xunlong/OrangePi/Radxa/Raspberry -> `.singleBoardComputer`). Expanded `ClassificationRule` (`vendor-home`) and `DeviceArtworkMatcher` (`imilab/lumi/mijia/miio`, `xunlong`). Added MiIO observation section `3b` and fixed unused `siteID` warning.
+- UI polish: fixed Light-mode active state contrast on the floating left rail and top pill strip (`StationhousePalette.accent`), removed duplicate inner headers on `LocalAIView`/`AgentsView`/`ActivityView`, added per-peer mini-sparklines with `AGGREGATE TRAFFIC` divider in the Tailscale inspector, and added inline 3pt CPU/GPU utilization bars on compute cards.
+- Wired live read-only `tailscale status --json` poll loop and rolling 90-minute `TrafficSampler` history into `Sources/StationhouseCollector/main.swift` via thread-safe `SnapshotBox`.
+- Verified: `swift test --enable-code-coverage` green — **149 tests passing** (`133` in `StationhouseKitTests` across 17 suites + `16` in `StationhouseUITests`), 0 warnings, **96.68% line coverage** on `StationhouseKit` (`2123/2196` lines).
+- Verified live `store.json` (`63` devices): `0` ARP hosts misclassified as `hub` (down from `31`), `network` reduced `31 → 8` (genuine routers/APs), `3` Xiaomi/IoT devices recognized under `home`, `3` SBCs recognized (including OrangePi/Xunlong). MiIO broadcast returned `0` responses on this run (noted in `NEEDS_HUMAN.md`).
+- Deployed signed `Stationhouse.app` cleanly via `tar` (preserving `.framework` symlinks) to both Macs (`LOCAL CODESIGN OK` PID `70813`, secondary Mac `MBA CODESIGN OK` PID `77171`).
+- Recaptured all 14 screenshots in `docs/screenshots/` and visually verified Light/Dark Devices, Local AI, Agents, and Activity.

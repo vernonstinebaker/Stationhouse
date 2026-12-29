@@ -76,7 +76,7 @@ public enum DeviceArtworkMatcher {
         if combined.contains("dgx") || combined.contains("spark") {
             return .dgxSpark
         }
-        if combined.contains("orangepi") || combined.contains("orange pi") || combined.contains("radxa") || combined.contains("risc-v") || combined.contains("riscv") {
+        if combined.contains("orangepi") || combined.contains("orange pi") || combined.contains("xunlong") || combined.contains("radxa") || combined.contains("risc-v") || combined.contains("riscv") {
             return .orangePiRadxa
         }
         if combined.contains("raspberry") || combined.contains("rpi") || combined.contains("pi 4") || combined.contains("pi 5") || combined.contains("ads-b") {
@@ -137,7 +137,7 @@ public enum DeviceArtworkMatcher {
         if combined.contains("air fryer") || combined.contains("airfryer") {
             return .airFryer
         }
-        if combined.contains("xiaomi") || combined.contains("aqara") || combined.contains("gateway") || combined.contains("bluetooth") {
+        if combined.contains("xiaomi") || combined.contains("imilab") || combined.contains("lumi") || combined.contains("mijia") || combined.contains("miio") || combined.contains("aqara") || combined.contains("gateway") || combined.contains("bluetooth") {
             return .xiaomiGateway
         }
         if combined.contains("ecobee") || combined.contains("thermostat") || combined.contains("climate") || combined.contains("temp") || combined.contains("sensor") {

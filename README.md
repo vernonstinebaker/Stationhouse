@@ -65,7 +65,9 @@ xcodebuild -project Stationhouse.xcodeproj -scheme StationhouseUI -sdk iphonesim
 ## Live Data Sources (No New Node-Agent)
 
 Stationhouse launches in **Live · Read-Only** mode by default and does **not** install or require a new agent on your nodes:
-- **Tailscale CLI (`tailscale status --json`):** real peer names, OS, Direct/Relay/Offline path, exit-node flags, and rolling 90-minute Rx/Tx traffic sparklines.
+- **Tailscale CLI (`tailscale status --json`):** real peer names, OS, Direct/Relay/Offline path, exit-node flags, and rolling 90-minute Rx/Tx traffic sparklines (with per-peer mini-sparklines).
+- **Kernel ARP + full IEEE OUI database (`oui.csv`, 37,971 entries):** identifies wired/Wi-Fi LAN vendors (`Xiaomi / Imilab`, `OrangePi (Xunlong)`, `Lierda IoT`, `TP-Link`, `Synology`, etc.) without misclassifying unknown hosts as switches.
+- **Bonjour/mDNS & read-only MiIO hello broadcast:** browses `_airplay._tcp`, `_raop._tcp`, `_hap._tcp`, `_matter._tcp`, `_miio._udp`, `_googlecast._tcp`, `_smb._tcp`, `_ipp._tcp`, `_sparkesp32._tcp`, and sends only the unauthenticated 32-byte UDP 54321 MiIO hello packet (never commands or token requests).
 - **Local AI metadata endpoints (`GET` only):** probes `http://127.0.0.1:5801/v1/models` (LLMServerPlus/MLX), `11434/api/tags` + `/api/ps` (Ollama), and `8080/health` + `/props` (llama.cpp). Never sends prompts or loads/wakes a model.
 - **Existing telemetry agents (`GET /stat?v=2`):** optional configured endpoints (does not modify `TelemetryDashboard`).
 - **Persistence:** saves sites, categories, and manual overrides to `~/Library/Application Support/Stationhouse/store.json`.
@@ -74,7 +76,7 @@ Stationhouse launches in **Live · Read-Only** mode by default and does **not** 
 ## Honest Strengths & Current Limitations
 
 **Strengths:**
-- Fast, deterministic, Foundation-only core with **138 Swift Testing test functions** across `StationhouseKitTests` (127) and `StationhouseUITests` (11), including parameterized cases (**97.27% line coverage** on `StationhouseKit` via `llvm-cov`).
+- Fast, deterministic, Foundation-only core with **149 Swift Testing test functions** across `StationhouseKitTests` (133) and `StationhouseUITests` (16), including parameterized cases (**96.68% line coverage** on `StationhouseKit` via `llvm-cov`).
 - Cross-protocol deduplication (`DeviceDeduplicator`) merges devices seen across wired/Wi-Fi ARP, Bonjour/mDNS, Tailscale (`TailscaleIPs` + DNS), and Local AI without duplicating cards.
 - 31 specific hardware artwork profiles (`DeviceArtworkMatcher` + `DeviceArtworkView`).
 - Red-team hardened ([REDTEAM.md](REDTEAM.md)): bounded socket timeouts, strict ARP buffer bounds, bounded audit logs, and concurrent refresh guards.
@@ -84,7 +86,7 @@ Stationhouse launches in **Live · Read-Only** mode by default and does **not** 
 
 **Limitations / Requires Human Verification (`NEEDS_HUMAN.md`):**
 - Live smart-device pairing and hardware actuation are intentionally not enabled; Phase 8 implements the opt-in authenticated dry-run seam only.
-- `stationhouse-collector` is currently a loopback read-only HTTP shell (mDNS/gateway live LAN adapters remain to be wired into the collector loop); the macOS app directly probes live `tailscale status --json` and local AI metadata endpoints today.
+- `stationhouse-collector` runs a live read-only `tailscale status --json` poll loop and rolling traffic history on loopback (`127.0.0.1:7840`), while headless mDNS/ARP/MiIO LAN polling inside the collector daemon remains to be wired (the macOS app directly performs those probes today). Enumerating Bluetooth child sub-devices behind a Xiaomi/Mi hub requires encrypted MiIO token pairing or Home Assistant integration.
 - On-device/signed deployment to physical iOS/iPadOS devices requires your signing credentials.
 - If no Gitea push-mirror token was available unattended, creating the GitHub push mirror requires one-time setup in Gitea settings.
 

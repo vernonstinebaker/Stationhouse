@@ -314,10 +314,11 @@ public enum DeviceDeduplicator {
         switch source.lowercased() {
         case "tailscale": 0
         case "telemetry": 1
-        case "mdns": 2
-        case "localai": 3
-        case "arp": 4
-        default: 5
+        case "miio": 2
+        case "mdns": 3
+        case "localai": 4
+        case "arp": 5
+        default: 6
         }
     }
 
@@ -346,6 +347,7 @@ public enum DeviceDeduplicator {
         case "tailscale": "Tailscale"
         case "arp": "LAN"
         case "mdns": "Bonjour"
+        case "miio": "MiIO"
         case "localai": "Local AI"
         case "telemetry": "Telemetry"
         default: source.capitalized

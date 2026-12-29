@@ -31,10 +31,13 @@ mkdir -p "${OUT_DIR}"
 rm -rf "${APP}"
 mkdir -p "${APP}/Contents/MacOS" "${APP}/Contents/Frameworks" "${APP}/Contents/Resources"
 
-# Copy executable and frameworks
+# Copy executable, frameworks, and bundled IEEE OUI database
 ditto "${REL}/StationhouseApp" "${APP}/Contents/MacOS/StationhouseApp"
 ditto "${REL}/StationhouseKit.framework" "${APP}/Contents/Frameworks/StationhouseKit.framework"
 ditto "${REL}/StationhouseUI.framework" "${APP}/Contents/Frameworks/StationhouseUI.framework"
+if [[ -f "${REPO_ROOT}/Sources/StationhouseUI/Resources/oui.csv" ]]; then
+  cp "${REPO_ROOT}/Sources/StationhouseUI/Resources/oui.csv" "${APP}/Contents/Resources/oui.csv"
+fi
 install_name_tool -add_rpath "@executable_path/../Frameworks" "${APP}/Contents/MacOS/StationhouseApp" 2>/dev/null || true
 
 # Build AppIcon.icns from docs/assets/AppIcon-1024.png

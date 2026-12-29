@@ -3,6 +3,7 @@ import StationhouseKit
 
 public struct DashboardRootView: View {
     @Bindable var viewModel: StationhouseViewModel
+    @Environment(\.colorScheme) private var colorScheme
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     #endif
@@ -57,11 +58,19 @@ public struct DashboardRootView: View {
                 } label: {
                     Image(systemName: tab.symbolName)
                         .font(.system(size: 14, weight: isSelected ? .bold : .medium))
-                        .foregroundStyle(isSelected ? Color.white : Color.primary.opacity(0.78))
+                        .foregroundStyle(
+                            isSelected
+                                ? Color.white
+                                : (colorScheme == .dark ? Color.white.opacity(0.75) : Color.primary.opacity(0.72))
+                        )
                         .frame(width: 36, height: 36)
                         .background {
                             if isSelected {
-                                Circle().fill(Color.white.opacity(0.22))
+                                Circle().fill(
+                                    colorScheme == .dark
+                                        ? Color.white.opacity(0.24)
+                                        : StationhousePalette.accent
+                                )
                             }
                         }
                 }
@@ -186,9 +195,18 @@ public struct DashboardRootView: View {
                                 .padding(.vertical, 6)
                                 .background {
                                     if selected {
-                                        Capsule().fill(Color.white.opacity(0.24))
+                                        Capsule().fill(
+                                            colorScheme == .dark
+                                                ? Color.white.opacity(0.24)
+                                                : StationhousePalette.accent.opacity(0.18)
+                                        )
                                     }
                                 }
+                                .foregroundStyle(
+                                    selected
+                                        ? (colorScheme == .dark ? Color.white : StationhousePalette.accent)
+                                        : Color.primary.opacity(0.78)
+                                )
                         }
                         .buttonStyle(.plain)
                     }
@@ -245,9 +263,18 @@ public struct DashboardRootView: View {
                 .padding(.vertical, 6)
                 .background {
                     if selected {
-                        Capsule().fill(Color.white.opacity(0.24))
+                        Capsule().fill(
+                            colorScheme == .dark
+                                ? Color.white.opacity(0.24)
+                                : StationhousePalette.accent.opacity(0.18)
+                        )
                     }
                 }
+                .foregroundStyle(
+                    selected
+                        ? (colorScheme == .dark ? Color.white : StationhousePalette.accent)
+                        : Color.primary.opacity(0.78)
+                )
         }
         .buttonStyle(.plain)
     }

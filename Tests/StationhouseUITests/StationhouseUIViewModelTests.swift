@@ -120,7 +120,7 @@ struct StationhouseUIViewModelTests {
         ("64:09:80:AA:BB:CC", "Xiaomi"),
         ("54:EF:44:00:11:22", "Aqara"),
         ("00:11:32:12:34:56", "Synology"),
-        ("6C:3B:6B:12:34:56", "TerraMaster"),
+        ("6C:3B:6B:12:34:56", "Routerboard.com"),
         ("A4:83:E7:AA:BB:CC", "Apple"),
         ("02:11:22:33:44:55", "Private MAC"),
         ("00:AA:BB:CC:DD:EE", nil as String?)
@@ -172,5 +172,59 @@ struct StationhouseUIViewModelTests {
 
         vm.selectedSiteID = nil
         #expect(vm.scopedDevices.count == 1)
+    }
+
+    @Test func ouiDatabaseParsesQuotedCSVAndShortensVendors() {
+        let csv = """
+        Registry,Assignment,Organization Name,Organization Address
+        MA-L,50EC50,"Shanghai Imilab Technology Co.,Ltd.","Shanghai CN"
+        MA-L,0200AB,"SHENZHEN XUNLONG SOFTWARE CO.,LIMITED","Shenzhen CN"
+        MA-L,24CF24,"Lierda Science & Technology Group Co., Ltd","Hangzhou CN"
+        MA-L,50C7BF,TP-LINK TECHNOLOGIES CO.,LTD.,Shenzhen CN
+        """
+        let db = OUIDatabase(csvText: csv)
+        #expect(db.count == 4)
+        #expect(db.vendor(forMAC: "50:ec:50:11:22:33") == "Xiaomi / Imilab")
+        #expect(db.vendor(forMAC: "02:00:ab:00:00:01") == "OrangePi (Xunlong)")
+        #expect(db.vendor(forMAC: "24:cf:24:aa:bb:cc") == "Lierda IoT")
+        #expect(db.vendor(forMAC: "50:c7:bf:11:22:33") == "TP-Link")
+        #expect(db.vendor(forMAC: "FF:EE:DD:00:11:22") == nil)
+    }
+
+    @Test func bundledOUIDatabaseLoadsOverThirtyThousandEntries() {
+        #expect(OUIDatabase.shared.count > 30_000)
+        #expect(OUIDatabase.shared.vendor(forMAC: "50:c7:bf:11:22:33") == "TP-Link")
+        #expect(OUIDatabase.shared.vendor(forMAC: "dc:a6:32:11:22:33") == "Raspberry Pi")
+    }
+
+    @Test func demoModePopulatesPerPeerTrafficSeries() {
+        let vm = StationhouseViewModel(loadDemoFixtures: true)
+        let onlinePeers = vm.tailscalePeers.filter(\.isOnline)
+        #expect(!onlinePeers.isEmpty)
+        for peer in onlinePeers {
+            let series = vm.trafficSeriesByPeer[peer.id]
+            #expect((series?.count ?? 0) >= 2)
+        }
+    }
+
+    @Test func unknownARPHostStaysUnknownAndGenericNode() {
+        let node = DeviceNode(
+            id: "arp-00:aa:bb:cc:dd:ee",
+            siteID: "site-local",
+            name: "LAN Host .99",
+            hardware: "192.0.2.99",
+            kind: .unknown,
+            reachability: .online
+        )
+        #expect(DeviceArtworkMatcher.profile(for: node) == .genericNode)
+        let router = DeviceNode(
+            id: "arp-00:aa:bb:cc:dd:01",
+            siteID: "site-local",
+            name: "LAN Host .1",
+            hardware: "192.0.2.1",
+            kind: .router,
+            reachability: .online
+        )
+        #expect(DeviceArtworkMatcher.profile(for: router) == .wifiRouter)
     }
 }

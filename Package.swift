@@ -23,6 +23,7 @@ let package = Package(
             name: "StationhouseUI",
             dependencies: ["StationhouseKit"],
             path: "Sources/StationhouseUI",
+            resources: [.copy("Resources/oui.csv")],
             swiftSettings: [.swiftLanguageMode(.v6)]
         ),
         .executableTarget(

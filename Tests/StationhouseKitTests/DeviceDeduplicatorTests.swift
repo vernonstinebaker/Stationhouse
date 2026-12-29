@@ -377,4 +377,44 @@ struct DeviceDeduplicatorTests {
         #expect(merged[0].kind == .computer)
         #expect(merged[0].effectiveCategory == DeviceCategory.computers.id)
     }
+
+    @Test func miioAndARPMergeByIPIntoSingleXiaomiGateway() {
+        let arp = DiscoveryObservation(
+            stableID: "arp-50:ec:50:11:22:33",
+            siteID: "site-local",
+            name: "Xiaomi / Imilab (.42)",
+            ipAddresses: ["192.0.2.42"],
+            macAddresses: ["50:ec:50:11:22:33"],
+            vendor: "Xiaomi / Imilab",
+            kind: .bluetoothController,
+            reachability: .online,
+            source: "arp"
+        )
+        let miio = DiscoveryObservation(
+            stableID: "miio-0a1b2c3d",
+            siteID: "site-local",
+            name: "Xiaomi Hub (2c3d)",
+            ipAddresses: ["192.0.2.42"],
+            hardware: "192.0.2.42 · Xiaomi MiIO Hub",
+            vendor: "Xiaomi",
+            kind: .bluetoothController,
+            reachability: .online,
+            source: "miio"
+        )
+        let merged = DeviceDeduplicator.merge(observations: [arp, miio])
+        #expect(merged.count == 1)
+        let node = merged[0]
+        #expect(node.id == "miio-0a1b2c3d")
+        #expect(node.effectiveCategory == DeviceCategory.home.id)
+        #expect(node.hardware?.contains("MiIO") == true)
+        #expect(node.hardware?.contains("LAN") == true)
+        #expect(DeviceArtworkMatcher.profile(for: node) == .xiaomiGateway)
+    }
+
+    @Test func homeVendorRulesMatchEcosystemSubstrings() {
+        let classifier = DeviceClassifier()
+        for vendor in ["Xiaomi / Imilab", "Lumi United", "Mijia", "Lierda IoT", "Espressif"] {
+            #expect(classifier.automaticCategoryID(for: ClassificationHints(vendor: vendor)) == DeviceCategory.home.id)
+        }
+    }
 }

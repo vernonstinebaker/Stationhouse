@@ -126,7 +126,7 @@ public struct ClassificationRule: Identifiable, Codable, Sendable, Equatable, Ha
             id: "vendor-home",
             priority: 400,
             categoryID: DeviceCategory.home.id,
-            vendorSubstrings: ["xiaomi", "aqara"]
+            vendorSubstrings: ["xiaomi", "aqara", "imilab", "lumi", "mijia", "lierda", "espressif"]
         ),
         ClassificationRule(
             id: "vendor-nas",

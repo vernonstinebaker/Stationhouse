@@ -26,6 +26,18 @@ public struct ARPEntry: Sendable, Equatable, Hashable {
     }
 }
 
+public struct MiIODeviceRecord: Sendable, Equatable, Hashable {
+    public var ipAddress: String
+    public var deviceIDHex: String
+    public var uptimeSeconds: UInt32
+
+    public init(ipAddress: String, deviceIDHex: String, uptimeSeconds: UInt32) {
+        self.ipAddress = ipAddress
+        self.deviceIDHex = deviceIDHex
+        self.uptimeSeconds = uptimeSeconds
+    }
+}
+
 /// Deep agentless local LAN prober combining the proven techniques from
 /// `ARPListing`, `BonjourScanner`, and `SimplePingKit` — without installing
 /// any new node agent or requiring root privileges.
@@ -33,7 +45,7 @@ public enum DeepLANProbe {
     /// Reads the live macOS kernel ARP / neighbor table via `sysctl(NET_RT_DUMP)`
     /// (adapted from `ARPListing/ARPModel.swift`), with strict bounds checks.
     public static func readARPTable() -> [ARPEntry] {
-        #if canImport(Darwin)
+        #if os(macOS)
         var result: [ARPEntry] = []
         var seen: Set<String> = []
 
@@ -148,9 +160,13 @@ public enum DeepLANProbe {
         #endif
     }
 
-    /// Built-in OUI prefix hints for common home-lab / smart-home vendors
-    /// (zero external CSV required; falls back to `nil` for unknown prefixes).
+    /// Looks up the hardware vendor for a MAC address using the full bundled
+    /// IEEE `oui.csv` database first, falling back to a compact built-in table
+    /// and marking locally administered addresses as `"Private MAC"`.
     public static func vendorHint(forMAC mac: String) -> String? {
+        if let fromDB = OUIDatabase.shared.vendor(forMAC: mac) {
+            return fromDB
+        }
         let prefix = String(mac.replacingOccurrences(of: ":", with: "")
             .replacingOccurrences(of: "-", with: "")
             .prefix(6)
@@ -193,7 +209,6 @@ public enum DeepLANProbe {
             "001132": "Synology",
             "00089B": "QNAP",
             "245EBE": "QNAP",
-            "6C3B6B": "TerraMaster",
             // Media & consumer
             "000E58": "Sonos",
             "5CAAFD": "Sonos",
@@ -249,6 +264,8 @@ public enum DeepLANProbe {
             "_raop._tcp",
             "_hap._tcp",
             "_matter._tcp",
+            "_miio._udp",
+            "_googlecast._tcp",
             "_smb._tcp",
             "_ipp._tcp",
             "_sparkesp32._tcp",
@@ -288,6 +305,94 @@ public enum DeepLANProbe {
         try? await Task.sleep(for: .milliseconds(Int(timeoutSeconds * 1000)))
         for browser in browsers { browser.cancel() }
         return collector.all()
+        #else
+        return []
+        #endif
+    }
+
+    /// Strictly read-only MiIO hello broadcast discovery (`255.255.255.255:54321`).
+    /// Sends only the standard 32-byte hello packet (`0x21 0x31 0x00 0x20` + 28× `0xFF`).
+    /// Never requests tokens, never sends commands, and ignores errors/echoes gracefully.
+    public static func discoverMiIODevices(timeoutSeconds: Double = 0.8) async -> [MiIODeviceRecord] {
+        #if canImport(Darwin)
+        return await withCheckedContinuation { continuation in
+            DispatchQueue.global(qos: .utility).async {
+                let fd = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP)
+                guard fd >= 0 else {
+                    continuation.resume(returning: [])
+                    return
+                }
+                defer { close(fd) }
+
+                var broadcast: Int32 = 1
+                guard setsockopt(fd, SOL_SOCKET, SO_BROADCAST, &broadcast, socklen_t(MemoryLayout<Int32>.size)) == 0 else {
+                    continuation.resume(returning: [])
+                    return
+                }
+
+                let clampedTimeout = max(0.1, min(timeoutSeconds, 2.0))
+                let sec = Int(clampedTimeout)
+                let usec = Int32((clampedTimeout - Double(sec)) * 1_000_000)
+                var tv = timeval(tv_sec: sec, tv_usec: usec)
+                setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, socklen_t(MemoryLayout<timeval>.size))
+
+                var hello = [UInt8](repeating: 0xFF, count: 32)
+                hello[0] = 0x21
+                hello[1] = 0x31
+                hello[2] = 0x00
+                hello[3] = 0x20
+
+                var dest = sockaddr_in()
+                dest.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+                dest.sin_family = sa_family_t(AF_INET)
+                dest.sin_port = UInt16(54321).bigEndian
+                dest.sin_addr = in_addr(s_addr: INADDR_BROADCAST.bigEndian)
+
+                let sent = withUnsafePointer(to: &dest) { ptr in
+                    ptr.withMemoryRebound(to: sockaddr.self, capacity: 1) { sa in
+                        hello.withUnsafeBytes { raw in
+                            sendto(fd, raw.baseAddress, raw.count, 0, sa, socklen_t(MemoryLayout<sockaddr_in>.size))
+                        }
+                    }
+                }
+                guard sent == 32 else {
+                    continuation.resume(returning: [])
+                    return
+                }
+
+                let deadline = DispatchTime.now().uptimeNanoseconds + UInt64(clampedTimeout * 1_000_000_000)
+                var found: [String: MiIODeviceRecord] = [:]
+                var buf = [UInt8](repeating: 0, count: 64)
+
+                while DispatchTime.now().uptimeNanoseconds < deadline && found.count < 32 {
+                    var src = sockaddr_in()
+                    var srcLen = socklen_t(MemoryLayout<sockaddr_in>.size)
+                    let n = withUnsafeMutablePointer(to: &src) { ptr in
+                        ptr.withMemoryRebound(to: sockaddr.self, capacity: 1) { sa in
+                            recvfrom(fd, &buf, buf.count, 0, sa, &srcLen)
+                        }
+                    }
+                    guard n >= 32 else { break }
+                    // Ignore self-echoed hello packets (all 0xFF in bytes 4..<32)
+                    guard buf[0] == 0x21, buf[1] == 0x31 else { continue }
+                    let isEcho = (4..<32).allSatisfy { buf[$0] == 0xFF }
+                    guard !isEcho else { continue }
+
+                    var ipBuf = [CChar](repeating: 0, count: Int(INET_ADDRSTRLEN))
+                    var addr = src.sin_addr
+                    guard inet_ntop(AF_INET, &addr, &ipBuf, socklen_t(ipBuf.count)) != nil else { continue }
+                    let ipBytes = ipBuf.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }
+                    let ip = String(decoding: ipBytes, as: UTF8.self)
+                    guard !ip.isEmpty else { continue }
+
+                    let deviceID = String(format: "%02x%02x%02x%02x", buf[8], buf[9], buf[10], buf[11])
+                    let uptime = (UInt32(buf[12]) << 24) | (UInt32(buf[13]) << 16) | (UInt32(buf[14]) << 8) | UInt32(buf[15])
+                    found[deviceID] = MiIODeviceRecord(ipAddress: ip, deviceIDHex: deviceID, uptimeSeconds: uptime)
+                }
+
+                continuation.resume(returning: Array(found.values).sorted { $0.ipAddress < $1.ipAddress })
+            }
+        }
         #else
         return []
         #endif
