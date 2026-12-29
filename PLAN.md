@@ -9,12 +9,12 @@ as done.
 | Field | Value |
 |---|---|
 | Status | `phase_complete` |
-| Current phase | Phase 1 — Persistence, Category Rules & Fixture Golden Tests: **Complete** |
-| Next step | Phase 2, step 2.1 (stat v2 parser and golden fixture tests) |
-| Last verified commit | Phase 1 commit (see `git log -1`) |
+| Current phase | Phase 2 — Existing Telemetry & Local AI Adapter Layer: **Complete** |
+| Next step | Phase 3, step 3.1 (Tailscale status golden fixture and parser tests) |
+| Last verified commit | Phase 2 commit (see `git log -1`) |
 | Build/Test gate | `swift test` (from the repository root); also `swift build` |
-| Last verification | 2026-12-29: `swift build` and `swift test` green — 33 tests in 6 suites passed; rule-priority mutation caught |
-| Files currently dirty | None expected after Phase 1 commit |
+| Last verification | 2026-12-29: `swift build` and `swift test` green — 43 tests in 7 suites passed; GET-only mutation caught |
+| Files currently dirty | None expected after Phase 2 commit |
 | Blockers | None |
 
 **Status values:** `not_started` · `in_progress` · `blocked` · `phase_complete` · `done`.
@@ -130,16 +130,16 @@ Verification: `swift build && swift test` green (25 tests).
 **Objective.** Read existing telemetry agents and local AI servers without changing them.
 
 **TDD tests to write first (Red).**
-- [ ] 2.1 `stat_v2_parser_matches_telemetrydashboard_golden` — reuse the frozen stat v2 golden lines as synthetic fixtures.
-- [ ] 2.2 `stat_v2_missing_metric_dash_stays_nil`.
-- [ ] 2.3 `stat_v2_stale_after_threshold`.
-- [ ] 2.4 `ai_probe_llamacpp_reads_props_and_health_metadata`.
-- [ ] 2.5 `ai_probe_ollama_reads_tags_and_ps`.
-- [ ] 2.6 `ai_probe_vllm_handles_plain_text_health_and_v1_models`.
-- [ ] 2.7 `ai_probe_openai_compatible_mlx_uses_v1_models`.
-- [ ] 2.8 `ai_probe_never_sends_generation_requests` — fake transport records methods/paths; only GET metadata paths allowed.
-- [ ] 2.9 `ai_probe_unreachable_backend_reports_unknown_not_crash`.
-- [ ] 2.10 `multiple_backends_reported_side_by_side`.
+- [x] 2.1 `stat_v2_parser_matches_telemetrydashboard_golden` — reuse the frozen stat v2 golden lines as synthetic fixtures.
+- [x] 2.2 `stat_v2_missing_metric_dash_stays_nil`.
+- [x] 2.3 `stat_v2_stale_after_threshold`.
+- [x] 2.4 `ai_probe_llamacpp_reads_props_and_health_metadata`.
+- [x] 2.5 `ai_probe_ollama_reads_tags_and_ps`.
+- [x] 2.6 `ai_probe_vllm_handles_plain_text_health_and_v1_models`.
+- [x] 2.7 `ai_probe_openai_compatible_mlx_uses_v1_models`.
+- [x] 2.8 `ai_probe_never_sends_generation_requests` — fake transport records methods/paths; only GET metadata paths allowed.
+- [x] 2.9 `ai_probe_unreachable_backend_reports_unknown_not_crash`.
+- [x] 2.10 `multiple_backends_reported_side_by_side`.
 
 **Implementation deliverables (Green).** `StatV2Parser`/`StatV2Snapshot` compatible with `TelemetryDashboardKit` (decide: copy the small parser or depend on the TelemetryDashboard package; record the choice in the ledger), `HTTPFetching` protocol + fake, `LocalAIProbe` with backend detection (llama.cpp, Ollama, vLLM, OpenAI-compatible MLX/LLMServerPlus), `LocalAIStatus` model, multi-backend aggregation.
 
@@ -301,3 +301,10 @@ Focused run example: `swift test --filter DeviceClassifierTests`.
 - Added resilient `Site.init(from:)` defaulting optional fields like `sortOrder` for forward/backward compatibility.
 - Added synthetic golden fixtures `Fixtures/classification_rules_golden.json` and `Fixtures/store_snapshot_golden.json`.
 - `swift test` green (33 tests in 6 suites); mutation check on rule priority sort caught. Next: Phase 2, step 2.1.
+
+### 2026-12-29 — Phase 2 telemetry & Local AI adapter layer
+
+- Added `StatV2Parser`/`StatV2Snapshot`, `HTTPFetching`/`URLSessionHTTPFetcher`, `LocalAIModels`, and `LocalAIProbe` (llama.cpp, Ollama, vLLM, OpenAI-compatible MLX).
+- Added `Fixtures/stat_v2_golden.txt` and `TelemetryAndLocalAIAdapterTests`.
+- Restored `DeviceClassifier.swift` Phase 1 changes that had been reverted by the earlier mutation check checkout.
+- `swift test` green (43 tests in 7 suites); mutation check on `LocalAIProbe` GET-only invariant caught. Next: Phase 3, step 3.1.

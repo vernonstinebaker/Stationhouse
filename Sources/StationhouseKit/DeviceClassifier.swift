@@ -9,10 +9,41 @@ public struct DeviceClassifier: Codable, Sendable, Equatable {
     public private(set) var categories: [DeviceCategory]
     /// deviceID -> categoryID chosen by the user.
     public private(set) var manualOverrides: [String: String]
+    /// Priority-ordered automatic classification rules.
+    public private(set) var rules: [ClassificationRule]
 
-    public init(customCategories: [DeviceCategory] = [], manualOverrides: [String: String] = [:]) {
+    public init(
+        customCategories: [DeviceCategory] = [],
+        manualOverrides: [String: String] = [:],
+        rules: [ClassificationRule] = ClassificationRule.defaultRules
+    ) {
         self.categories = DeviceCategory.builtInDefaults + customCategories.filter { !$0.isBuiltIn }
         self.manualOverrides = manualOverrides
+        self.rules = rules.sorted { ($0.priority, $0.id) < ($1.priority, $1.id) }
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case categories
+        case manualOverrides
+        case rules
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let decodedCategories = try c.decodeIfPresent([DeviceCategory].self, forKey: .categories) ?? DeviceCategory.builtInDefaults
+        self.categories = decodedCategories.isEmpty ? DeviceCategory.builtInDefaults : decodedCategories
+        self.manualOverrides = try c.decodeIfPresent([String: String].self, forKey: .manualOverrides) ?? [:]
+        let decodedRules = try c.decodeIfPresent([ClassificationRule].self, forKey: .rules) ?? ClassificationRule.defaultRules
+        self.rules = decodedRules.sorted { ($0.priority, $0.id) < ($1.priority, $1.id) }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(categories, forKey: .categories)
+        try c.encode(manualOverrides, forKey: .manualOverrides)
+        if rules != ClassificationRule.defaultRules.sorted(by: { ($0.priority, $0.id) < ($1.priority, $1.id) }) {
+            try c.encode(rules, forKey: .rules)
+        }
     }
 
     public var sortedCategories: [DeviceCategory] {
@@ -44,6 +75,29 @@ public struct DeviceClassifier: Codable, Sendable, Equatable {
         categories[index].displayName = trimmed
     }
 
+    /// Updates `sortOrder` across categories to match `ids`. Any category ID not
+    /// listed keeps its relative order after the listed IDs.
+    public mutating func reorderCategories(ids: [String]) throws {
+        var orderMap: [String: Int] = [:]
+        var next = 0
+        for id in ids {
+            guard category(id: id) != nil else { throw CategoryError.unknownCategory(id) }
+            if orderMap[id] == nil {
+                orderMap[id] = next
+                next += 1
+            }
+        }
+        for existing in sortedCategories where orderMap[existing.id] == nil {
+            orderMap[existing.id] = next
+            next += 1
+        }
+        for index in categories.indices {
+            if let assigned = orderMap[categories[index].id] {
+                categories[index].sortOrder = assigned
+            }
+        }
+    }
+
     /// Removes a custom category. Devices assigned to it fall back to their
     /// automatic category. Built-in categories cannot be removed.
     public mutating func removeCustomCategory(id: String) throws {
@@ -66,32 +120,12 @@ public struct DeviceClassifier: Codable, Sendable, Equatable {
 
     // MARK: Classification
 
-    /// Automatic category from hints. Never consults manual overrides.
+    /// Automatic category from hints using priority-ordered rules.
+    /// Never consults manual overrides.
     public func automaticCategoryID(for hints: ClassificationHints) -> String {
-        if let kind = hints.deviceKind, kind != .unknown, let id = Self.categoryForKind[kind] {
-            return id
+        for rule in rules where rule.matches(hints) {
+            return rule.categoryID
         }
-
-        let services = Set(hints.mdnsServices.map { $0.lowercased() })
-        if !services.isDisjoint(with: Self.mediaServices) { return DeviceCategory.media.id }
-        if !services.isDisjoint(with: Self.homeServices) { return DeviceCategory.home.id }
-        if !services.isDisjoint(with: Self.networkServices) { return DeviceCategory.network.id }
-
-        if let os = hints.operatingSystem?.lowercased() {
-            if Self.computerOS.contains(where: { os.contains($0) }) { return DeviceCategory.computers.id }
-            if os.contains("router") || os.contains("openwrt") { return DeviceCategory.network.id }
-        }
-
-        if let vendor = hints.vendor?.lowercased() {
-            if vendor.contains("xiaomi") || vendor.contains("aqara") { return DeviceCategory.home.id }
-            if vendor.contains("terramaster") || vendor.contains("synology") || vendor.contains("qnap") { return DeviceCategory.computers.id }
-        }
-
-        if let source = hints.probeSource?.lowercased() {
-            if source == "telemetry" || source == "localai" { return DeviceCategory.computers.id }
-            if source == "router" || source == "unifi" { return DeviceCategory.network.id }
-        }
-
         return DeviceCategory.computers.id
     }
 
@@ -118,30 +152,4 @@ public struct DeviceClassifier: Codable, Sendable, Equatable {
         }
         return updated
     }
-
-    static let categoryForKind: [DeviceKind: String] = [
-        .computer: "computers",
-        .server: "computers",
-        .singleBoardComputer: "computers",
-        .phone: "computers",
-        .tablet: "computers",
-        .nas: "computers",
-        .router: "network",
-        .hub: "network",
-        .accessPoint: "network",
-        .bluetoothController: "home",
-        .appleTV: "media",
-        .homePod: "media",
-        .smartSpeaker: "media",
-        .mediaPlayer: "media",
-        .smartHome: "home",
-        .light: "home",
-        .sensor: "home",
-        .appliance: "home"
-    ]
-
-    static let mediaServices: Set<String> = ["_airplay._tcp", "_raop._tcp", "_googlecast._tcp", "_spotify-connect._tcp"]
-    static let homeServices: Set<String> = ["_hap._tcp", "_matter._tcp", "_miio._udp"]
-    static let networkServices: Set<String> = ["_printer._tcp", "_ipp._tcp", "_pdl-datastream._tcp"]
-    static let computerOS: [String] = ["macos", "ios", "ipados", "linux", "windows", "ubuntu", "debian"]
 }

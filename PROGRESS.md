@@ -13,3 +13,7 @@
 - Added `ClassificationRule`, `StationhouseStore`, `StoreFile` (`DiskStoreFile`, `InMemoryStoreFile`), category reordering, and resilient `Site` decoding.
 - Added synthetic golden fixtures in `Fixtures/`.
 - Verified: 33 tests in 6 suites passing; rule-priority mutation caught.
+
+## 2026-12-29 — Phase 2 complete
+- Added `StatV2Parser`, `HTTPFetching`, `LocalAIModels`, `LocalAIProbe`, and `Fixtures/stat_v2_golden.txt`.
+- Verified: 43 tests in 7 suites passing; LocalAI GET-only mutation caught.
