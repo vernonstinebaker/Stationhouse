@@ -9,12 +9,12 @@ as done.
 | Field | Value |
 |---|---|
 | Status | `phase_complete` |
-| Current phase | Phase 3 — Tailscale Mesh & Traffic Sparkline Collector: **Complete** |
-| Next step | Phase 4, step 4.1 (mDNS records mapping and LAN prober tests) |
-| Last verified commit | Phase 3 commit (see `git log -1`) |
+| Current phase | Phase 4 — Per-Site LAN Prober & Gateway Drill-Down: **Complete** |
+| Next step | Phase 5, step 5.1 (multi-site aggregation without ID collisions) |
+| Last verified commit | Phase 4 commit (see `git log -1`) |
 | Build/Test gate | `swift test` (from the repository root); also `swift build` |
-| Last verification | 2026-12-29: `swift build` and `swift test` green — 50 tests in 8 suites passed |
-| Files currently dirty | None expected after Phase 3 commit |
+| Last verification | 2026-12-29: `swift build` (incl. `stationhouse-collector`) and `swift test` green — 59 tests in 9 suites passed |
+| Files currently dirty | None expected after Phase 4 commit |
 | Blockers | None |
 
 **Status values:** `not_started` · `in_progress` · `blocked` · `phase_complete` · `done`.
@@ -175,15 +175,15 @@ Verification: `swift build && swift test` green (25 tests).
 **Objective.** Agentless discovery and probing for one site, including gateways and sleeping appliances.
 
 **TDD tests to write first (Red).**
-- [ ] 4.1 `mdns_records_map_to_device_hints` (fake browser).
-- [ ] 4.2 `probe_results_merge_by_stable_identity_not_ip`.
-- [ ] 4.3 `reachability_timeout_marks_offline_after_n_failures`.
-- [ ] 4.4 `appliance_sleep_state_machine_online_sleeping_offline_with_last_seen`.
-- [ ] 4.5 `tracked_offline_appliance_remains_in_snapshot`.
-- [ ] 4.6 `gateway_adapter_builds_parent_child_tree` — synthetic Xiaomi-style gateway fixture.
-- [ ] 4.7 `nas_router_media_adapters_classify_into_expected_categories`.
-- [ ] 4.8 `snapshot_api_is_read_only_get_only`.
-- [ ] 4.9 `prober_never_sends_write_methods`.
+- [x] 4.1 `mdns_records_map_to_device_hints` (fake browser).
+- [x] 4.2 `probe_results_merge_by_stable_identity_not_ip`.
+- [x] 4.3 `reachability_timeout_marks_offline_after_n_failures`.
+- [x] 4.4 `appliance_sleep_state_machine_online_sleeping_offline_with_last_seen`.
+- [x] 4.5 `tracked_offline_appliance_remains_in_snapshot`.
+- [x] 4.6 `gateway_adapter_builds_parent_child_tree` — synthetic Xiaomi-style gateway fixture.
+- [x] 4.7 `nas_router_media_adapters_classify_into_expected_categories`.
+- [x] 4.8 `snapshot_api_is_read_only_get_only`.
+- [x] 4.9 `prober_never_sends_write_methods`.
 
 **Implementation deliverables (Green).** `stationhouse-collector` executable target, discovery/probe protocols with fakes, adapters (mDNS, ping/TCP, router, NAS, media, Bluetooth gateway, optional Home Assistant), appliance reachability state machine, snapshot + rolling history JSON API (read-only), launchd example in `packaging/` (not auto-installed).
 
@@ -314,3 +314,9 @@ Focused run example: `swift test --filter DeviceClassifierTests`.
 - Added `RingBuffer`, `TailscaleStatus`/`TailscalePeer`/`TailscalePeerPath`, `TrafficSampler`/`TrafficSample`, and `TailscaleService`/`TailscaleStatusProviding`.
 - Added synthetic `Fixtures/tailscale_status_golden.json` (RFC 5737 / `.example.invalid` only) and `TailscaleAndTrafficTests`.
 - `swift test` green (50 tests in 8 suites). Next: Phase 4, step 4.1.
+
+### 2026-12-29 — Phase 4 per-site LAN prober & collector
+
+- Added `LANProber` (mDNS hints, stable-identity merge, `ReachabilityTracker`, `ApplianceSleepStateMachine`, `GatewayAdapter`, `SiteSnapshot`), `CollectorAPI` (read-only GET-only router), `Sources/StationhouseCollector/main.swift` loopback server, and `packaging/com.stationhouse.collector.plist.example`.
+- Added synthetic `Fixtures/gateway_xiaomi_golden.json` and `LANProberAndCollectorTests`.
+- `swift build && swift test` green (59 tests in 9 suites). Next: Phase 5, step 5.1.

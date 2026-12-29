@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.stationhouse.collector</string>
+    <key>ProgramArguments</key>
+    <array>
+        <string>/usr/local/bin/stationhouse-collector</string>
+    </array>
+    <key>EnvironmentVariables</key>
+    <dict>
+        <key>STATIONHOUSE_SITE_ID</key>
+        <string>site-primary</string>
+        <key>STATIONHOUSE_PORT</key>
+        <string>7840</string>
+    </dict>
+    <key>RunAtLoad</key>
+    <true/>
+    <key>KeepAlive</key>
+    <true/>
+</dict>
+</plist>

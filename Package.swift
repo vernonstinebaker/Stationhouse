@@ -8,12 +8,19 @@ let package = Package(
         .macOS(.v27)
     ],
     products: [
-        .library(name: "StationhouseKit", targets: ["StationhouseKit"])
+        .library(name: "StationhouseKit", targets: ["StationhouseKit"]),
+        .executable(name: "stationhouse-collector", targets: ["StationhouseCollector"])
     ],
     targets: [
         .target(
             name: "StationhouseKit",
             path: "Sources/StationhouseKit",
+            swiftSettings: [.swiftLanguageMode(.v6)]
+        ),
+        .executableTarget(
+            name: "StationhouseCollector",
+            dependencies: ["StationhouseKit"],
+            path: "Sources/StationhouseCollector",
             swiftSettings: [.swiftLanguageMode(.v6)]
         ),
         .testTarget(

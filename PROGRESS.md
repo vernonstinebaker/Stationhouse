@@ -21,3 +21,7 @@
 ## 2026-12-29 — Phase 3 complete
 - Added `RingBuffer`, `TailscaleStatus`, `TrafficSampler`, `TailscaleService`, and `Fixtures/tailscale_status_golden.json`.
 - Verified: 50 tests in 8 suites passing.
+
+## 2026-12-29 — Phase 4 complete
+- Added `LANProber`, `CollectorAPI`, `StationhouseCollector` executable, `Fixtures/gateway_xiaomi_golden.json`, and launchd example plist.
+- Verified: `swift build && swift test` green (59 tests in 9 suites).

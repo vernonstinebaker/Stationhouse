@@ -1,0 +1,33 @@
+{
+  "gateway": {
+    "id": "gw-xiaomi-01",
+    "name": "Hallway Gateway",
+    "hardware": "Bluetooth Mesh Gateway",
+    "vendor": "Xiaomi",
+    "reachability": "online"
+  },
+  "children": [
+    {
+      "id": "sensor-temp-living",
+      "name": "Living Room Temp",
+      "kind": "sensor",
+      "hardware": "Temp & Humidity Sensor",
+      "reachability": "online"
+    },
+    {
+      "id": "light-desk",
+      "name": "Desk Lamp",
+      "kind": "light",
+      "hardware": "Smart Bulb",
+      "reachability": "online"
+    },
+    {
+      "id": "appliance-airfryer",
+      "name": "Kitchen Air Fryer",
+      "kind": "appliance",
+      "hardware": "Smart Air Fryer",
+      "reachability": "sleeping",
+      "isTrackWhenOffline": true
+    }
+  ]
+}
