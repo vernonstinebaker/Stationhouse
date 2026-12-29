@@ -10,101 +10,124 @@ public struct DevicesView: View {
     }
 
     public var body: some View {
-        HStack(alignment: .top, spacing: 18) {
-            // Main device card grid column
-            ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
-                    if let error = viewModel.lastErrorMessage {
-                        GlassCard(cornerRadius: 14, padding: 12) {
-                            HStack(spacing: 10) {
-                                Image(systemName: "exclamationmark.triangle.fill")
-                                    .foregroundStyle(.orange)
-                                Text(error)
-                                    .font(.callout)
-                                Spacer()
-                                Button("Dismiss") { viewModel.lastErrorMessage = nil }
-                                    .buttonStyle(.borderless)
-                            }
-                        }
-                    }
-
-                    if let site = viewModel.selectedSite, site.connectivity == .dormant {
-                        GlassCard(cornerRadius: 14, padding: 14) {
-                            HStack(spacing: 12) {
-                                Image(systemName: "moon.zzz.fill")
-                                    .font(.title3)
-                                    .foregroundStyle(StationhousePalette.siteColor(for: .dormant))
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text("\(site.name) is dormant")
-                                        .font(.system(size: 14, weight: .semibold, design: .rounded))
-                                    Text("Showing last-known devices. Resumes automatically when reachable.")
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
-                                }
-                                Spacer()
-                                StatusPill("Dormant", color: StationhousePalette.siteColor(for: .dormant))
-                            }
-                        }
-                    }
-
-                    if viewModel.groupedDevices.isEmpty {
-                        GlassCard(cornerRadius: 18, padding: 32) {
-                            ContentUnavailableView(
-                                viewModel.searchText.isEmpty ? "Discovering Devices…" : "No Matching Devices",
-                                systemImage: viewModel.searchText.isEmpty ? "dot.radiowaves.left.and.right" : "magnifyingglass",
-                                description: Text(viewModel.searchText.isEmpty
-                                    ? "Probing Tailscale, ARP neighbor table, Bonjour/mDNS, and Local AI metadata."
-                                    : "Try clearing your search or switching category.")
-                            )
-                            .frame(maxWidth: .infinity)
-                        }
-                    } else {
-                        ForEach(viewModel.groupedDevices, id: \.category.id) { group in
-                            let onlineInGroup = group.devices.filter { $0.reachability == .online }.count
-                            VStack(alignment: .leading, spacing: 10) {
-                                HStack {
-                                    Text(group.category.displayName.uppercased())
-                                        .font(.system(size: 11, weight: .bold, design: .rounded))
-                                        .tracking(0.8)
-                                        .foregroundStyle(.primary.opacity(0.75))
+        GeometryReader { proxy in
+            let showSideInspector = proxy.size.width >= 900
+            HStack(alignment: .top, spacing: 18) {
+                // Main device card grid column
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 18) {
+                        if let error = viewModel.lastErrorMessage {
+                            GlassCard(cornerRadius: 14, padding: 12) {
+                                HStack(spacing: 10) {
+                                    Image(systemName: "exclamationmark.triangle.fill")
+                                        .foregroundStyle(.orange)
+                                    Text(error)
+                                        .font(.callout)
                                     Spacer()
-                                    Text("\(onlineInGroup) of \(group.devices.count) online")
-                                        .font(.system(size: 11, weight: .medium, design: .rounded))
-                                        .monospacedDigit()
-                                        .foregroundStyle(.secondary)
+                                    Button("Dismiss") { viewModel.lastErrorMessage = nil }
+                                        .buttonStyle(.borderless)
                                 }
-                                .padding(.horizontal, 4)
+                            }
+                        }
 
-                                LazyVGrid(
-                                    columns: [GridItem(.adaptive(minimum: 220, maximum: 300), spacing: 14)],
-                                    spacing: 14
-                                ) {
-                                    ForEach(group.devices) { device in
-                                        DeviceCardView(
-                                            device: device,
-                                            telemetry: viewModel.telemetryByDevice[device.id],
-                                            latencyMS: viewModel.latencyMSByDevice[device.id],
-                                            childCount: viewModel.children(of: device).count,
-                                            now: viewModel.now
-                                        ) {
-                                            if viewModel.children(of: device).count > 0 || device.kind == .bluetoothController {
-                                                viewModel.selectedGateway = device
-                                            } else {
-                                                viewModel.selectedDeviceDetail = device
+                        if let site = viewModel.selectedSite, site.connectivity == .dormant {
+                            GlassCard(cornerRadius: 14, padding: 14) {
+                                HStack(spacing: 12) {
+                                    Image(systemName: "moon.zzz.fill")
+                                        .font(.title3)
+                                        .foregroundStyle(StationhousePalette.siteColor(for: .dormant))
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text("\(site.name) is dormant")
+                                            .font(.system(size: 14, weight: .semibold, design: .rounded))
+                                        Text("Showing last-known devices. Resumes automatically when reachable.")
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                    Spacer()
+                                    StatusPill("Dormant", color: StationhousePalette.siteColor(for: .dormant))
+                                }
+                            }
+                        }
+
+                        if viewModel.groupedDevices.isEmpty {
+                            GlassCard(cornerRadius: 18, padding: 32) {
+                                let isFiltering = !viewModel.searchText.isEmpty || viewModel.selectedCategoryID != nil
+                                let isEmptySite = viewModel.isEmptyStateForced || (!viewModel.isDemoMode && !viewModel.devices.isEmpty)
+                                ContentUnavailableView(
+                                    isFiltering ? "No Matching Devices" : (isEmptySite ? "No Devices in This Site" : "Discovering Devices…"),
+                                    systemImage: isFiltering ? "magnifyingglass" : (isEmptySite ? "tray" : "dot.radiowaves.left.and.right"),
+                                    description: Text(isFiltering
+                                        ? "Try clearing your search or switching category."
+                                        : (isEmptySite
+                                            ? "Add a collector or switch to another site to inspect devices."
+                                            : "Probing Tailscale, ARP neighbor table, Bonjour/mDNS, and Local AI metadata."))
+                                )
+                                .frame(maxWidth: .infinity)
+                            }
+                        } else {
+                            ForEach(viewModel.groupedDevices, id: \.category.id) { group in
+                                let onlineInGroup = group.devices.filter { $0.reachability == .online }.count
+                                VStack(alignment: .leading, spacing: 10) {
+                                    HStack {
+                                        Text(group.category.displayName.uppercased())
+                                            .font(.system(size: 11, weight: .bold, design: .rounded))
+                                            .tracking(0.8)
+                                            .foregroundStyle(.primary.opacity(0.75))
+                                        Spacer()
+                                        Text("\(onlineInGroup) of \(group.devices.count) online")
+                                            .font(.system(size: 11, weight: .medium, design: .rounded))
+                                            .monospacedDigit()
+                                            .foregroundStyle(.secondary)
+                                    }
+                                    .padding(.horizontal, 4)
+
+                                    LazyVGrid(
+                                        columns: [GridItem(.adaptive(minimum: 220, maximum: 300), spacing: 14)],
+                                        spacing: 14
+                                    ) {
+                                        ForEach(group.devices) { device in
+                                            DeviceCardView(
+                                                device: device,
+                                                telemetry: viewModel.telemetryByDevice[device.id],
+                                                cpuHistory: viewModel.cpuHistoryByDevice[device.id] ?? [],
+                                                latencyMS: viewModel.latencyMSByDevice[device.id],
+                                                childCount: viewModel.children(of: device).count,
+                                                now: viewModel.now
+                                            ) {
+                                                if viewModel.children(of: device).count > 0 || device.kind == .bluetoothController {
+                                                    viewModel.selectedGateway = device
+                                                } else {
+                                                    viewModel.selectedDeviceDetail = device
+                                                }
                                             }
-                                        }
-                                        .contextMenu {
-                                            Button {
-                                                viewModel.selectedDeviceDetail = device
-                                            } label: {
-                                                Label("Inspect Device", systemImage: "info.circle")
-                                            }
-                                            if viewModel.ipAddressesByDeviceID[device.id]?.contains(where: { !$0.contains(":") && $0 != "127.0.0.1" }) == true {
+                                            .contextMenu {
                                                 Button {
                                                     viewModel.selectedDeviceDetail = device
-                                                    Task { await viewModel.scanPorts(for: device) }
                                                 } label: {
-                                                    Label("Scan Ports", systemImage: "dot.scope")
+                                                    Label("Inspect Device", systemImage: "info.circle")
+                                                }
+                                                Menu("Move to Category") {
+                                                    ForEach(viewModel.classifier.sortedCategories) { cat in
+                                                        Button {
+                                                            viewModel.setManualOverride(deviceID: device.id, categoryID: cat.id)
+                                                        } label: {
+                                                            Label(cat.displayName, systemImage: cat.symbolName)
+                                                        }
+                                                    }
+                                                    if device.manualCategoryOverride != nil {
+                                                        Divider()
+                                                        Button("Reset to Automatic") {
+                                                            viewModel.setManualOverride(deviceID: device.id, categoryID: nil)
+                                                        }
+                                                    }
+                                                }
+                                                if viewModel.ipAddressesByDeviceID[device.id]?.contains(where: { !$0.contains(":") && $0 != "127.0.0.1" }) == true {
+                                                    Button {
+                                                        viewModel.selectedDeviceDetail = device
+                                                        Task { await viewModel.scanPorts(for: device) }
+                                                    } label: {
+                                                        Label("Scan Ports", systemImage: "dot.scope")
+                                                    }
                                                 }
                                             }
                                         }
@@ -112,18 +135,24 @@ public struct DevicesView: View {
                                 }
                             }
                         }
-                    }
-                }
-                .padding(.bottom, 24)
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-            // Right-hand inspector column: Tailscale traffic + Local models (shown on wide windows)
-            rightInspectorColumn
-                .frame(width: 280)
+                        if !showSideInspector {
+                            inspectorCards
+                        }
+                    }
+                    .padding(.bottom, 24)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+                // Right-hand inspector column shown on wide windows (>= 900 pt)
+                if showSideInspector {
+                    rightInspectorColumn
+                        .frame(width: 280)
+                }
+            }
+            .padding(.horizontal, 20)
+            .padding(.top, 6)
         }
-        .padding(.horizontal, 20)
-        .padding(.top, 6)
         .sheet(item: $viewModel.selectedGateway) { gateway in
             GatewayDetailSheet(
                 gateway: gateway,
@@ -143,7 +172,32 @@ public struct DevicesView: View {
 
     private var rightInspectorColumn: some View {
         ScrollView {
-            VStack(spacing: 14) {
+            inspectorCards
+                .padding(.bottom, 24)
+        }
+    }
+
+    private var inspectorCards: some View {
+        let isSecondarySite: Bool = {
+            guard let site = viewModel.selectedSite else { return false }
+            return site.connectivity == .dormant || (site.id != "site-local" && site.id != "site-tailnet" && site.id != "site-primary")
+        }()
+        return VStack(spacing: 14) {
+            if isSecondarySite, let site = viewModel.selectedSite {
+                GlassCard(cornerRadius: 18, padding: 14) {
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack {
+                            Text(site.name)
+                                .font(.system(size: 14, weight: .semibold, design: .rounded))
+                            Spacer()
+                            StatusPill(site.connectivity.rawValue.capitalized, color: StationhousePalette.siteColor(for: site.connectivity))
+                        }
+                        Text("Tailscale mesh and local AI panels are scoped to the local host site. Switch to All Sites or Primary Home to view them.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            } else {
                 // Tailscale live peers card
                 GlassCard(cornerRadius: 18, padding: 14) {
                     VStack(alignment: .leading, spacing: 12) {
@@ -156,6 +210,18 @@ public struct DevicesView: View {
                                 .font(.system(size: 11))
                                 .monospacedDigit()
                                 .foregroundStyle(.secondary)
+                        }
+
+                        if let note = viewModel.tailscaleStatusNote {
+                            HStack(spacing: 6) {
+                                Image(systemName: "exclamationmark.triangle.fill")
+                                    .font(.system(size: 10))
+                                    .foregroundStyle(.orange)
+                                Text(viewModel.tailscalePeers.isEmpty ? note : "Stale: \(note)")
+                                    .font(.system(size: 10))
+                                    .foregroundStyle(.orange)
+                                    .lineLimit(2)
+                            }
                         }
 
                         if !viewModel.tailscalePeers.isEmpty {
@@ -319,7 +385,6 @@ public struct DevicesView: View {
                     }
                 }
             }
-            .padding(.bottom, 24)
         }
     }
 
@@ -343,6 +408,7 @@ public struct DevicesView: View {
 struct DeviceCardView: View {
     let device: DeviceNode
     let telemetry: StatV2Snapshot?
+    var cpuHistory: [Double] = []
     let latencyMS: Double?
     let childCount: Int
     let now: Date
@@ -411,6 +477,13 @@ struct DeviceCardView: View {
                                 utilizationBar(percent: telemetry.cpuPercent, tint: StationhousePalette.accentBright)
                                 utilizationBar(percent: telemetry.gpuPercent, tint: .orange)
                             }
+                            if cpuHistory.count >= 2 {
+                                SparklineView(
+                                    values: cpuHistory,
+                                    strokeColor: StationhousePalette.accentBright.opacity(0.85),
+                                    height: 16
+                                )
+                            }
                         }
                     } else if let latencyMS, device.reachability == .online {
                         HStack(spacing: 6) {
@@ -461,13 +534,13 @@ struct DeviceCardView: View {
     }
 
     private var topBadgeText: String {
+        if device.reachability == .offline { return "Offline" }
+        if device.reachability == .sleeping { return "Sleeping" }
         if let hw = device.hardware {
             if hw.contains("Direct") { return "Direct" }
             if hw.contains("Relay") { return "Relay" }
             if hw.contains("Bonjour") { return "Home LAN" }
         }
-        if device.reachability == .sleeping { return "Sleeping" }
-        if device.reachability == .offline { return "Offline" }
         return device.siteID == "site-local" ? "Home LAN" : "Online"
     }
 
@@ -575,7 +648,9 @@ public struct GatewayDetailSheet: View {
             }
         }
         .padding(20)
+        #if os(macOS)
         .frame(minWidth: 440, idealWidth: 500, minHeight: 360, idealHeight: 420)
+        #endif
     }
 }
 
@@ -721,6 +796,8 @@ public struct DeviceInspectorSheet: View {
             }
         }
         .padding(20)
+        #if os(macOS)
         .frame(minWidth: 460, idealWidth: 520, minHeight: 380, idealHeight: 460)
+        #endif
     }
 }

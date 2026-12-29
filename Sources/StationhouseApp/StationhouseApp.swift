@@ -36,6 +36,8 @@ struct StationhouseApp: App {
         }
         #if os(macOS)
         .defaultSize(width: 1180, height: 760)
+        #endif
+        #if os(macOS) || os(iOS)
         .commands {
             CommandMenu("Navigate") {
                 Button("Devices") { viewModel.selectedTab = .devices }

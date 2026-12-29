@@ -17,46 +17,32 @@ public struct SettingsView: View {
     }
 
     public var body: some View {
-        HStack(spacing: 0) {
-            settingsSidebar
-                .frame(width: 205)
-
-            Divider()
-                .opacity(0.45)
-
-            VStack(spacing: 0) {
-                // Full-bleed Settings header
-                HStack(alignment: .firstTextBaseline) {
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(viewModel.selectedSettingsSection.title)
-                            .font(.system(size: 21, weight: .semibold, design: .rounded))
-                        Text(viewModel.selectedSettingsSection.subtitle)
-                            .font(.system(size: 13))
-                            .foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                }
-                .padding(.horizontal, 24)
-                .padding(.vertical, 18)
-
-                Divider()
-                    .opacity(0.45)
-
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 18) {
-                        switch viewModel.selectedSettingsSection {
-                        case .sites: sitesSection
-                        case .categories: categoriesSection
-                        case .overrides: overridesSection
-                        case .controls: controlsSection
-                        case .about: aboutSection
+        GeometryReader { proxy in
+            let isCompact = proxy.size.width < 680
+            Group {
+                if isCompact {
+                    VStack(spacing: 0) {
+                        Picker("Section", selection: $viewModel.selectedSettingsSection) {
+                            ForEach(SettingsSection.allCases) { sec in
+                                Text(sec.title).tag(sec)
+                            }
                         }
+                        .pickerStyle(.segmented)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 10)
+                        Divider().opacity(0.45)
+                        settingsDetailColumn
                     }
-                    .padding(.horizontal, 24)
-                    .padding(.vertical, 20)
+                } else {
+                    HStack(spacing: 0) {
+                        settingsSidebar
+                            .frame(width: 205)
+                        Divider()
+                            .opacity(0.45)
+                        settingsDetailColumn
+                    }
                 }
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .background(StationhousePalette.windowBackground)
         .sheet(isPresented: Binding(
@@ -115,6 +101,41 @@ public struct SettingsView: View {
         } message: { category in
             Text("Devices assigned to \(category.displayName) will revert to their automatic category.")
         }
+    }
+
+    private var settingsDetailColumn: some View {
+        VStack(spacing: 0) {
+            HStack(alignment: .firstTextBaseline) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(viewModel.selectedSettingsSection.title)
+                        .font(.system(size: 21, weight: .semibold, design: .rounded))
+                    Text(viewModel.selectedSettingsSection.subtitle)
+                        .font(.system(size: 13))
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+            }
+            .padding(.horizontal, 24)
+            .padding(.vertical, 18)
+
+            Divider()
+                .opacity(0.45)
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: 18) {
+                    switch viewModel.selectedSettingsSection {
+                    case .sites: sitesSection
+                    case .categories: categoriesSection
+                    case .overrides: overridesSection
+                    case .controls: controlsSection
+                    case .about: aboutSection
+                    }
+                }
+                .padding(.horizontal, 24)
+                .padding(.vertical, 20)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private var settingsSidebar: some View {
@@ -306,7 +327,7 @@ public struct SettingsView: View {
                         } label: {
                             Image(systemName: "trash")
                                 .font(.system(size: 12, weight: .semibold))
-                                .foregroundStyle(category.isBuiltIn ? Color.secondary.opacity(0.4) : Color.red)
+                                .foregroundStyle(category.isBuiltIn ? Color.secondary.opacity(0.65) : Color.red)
                                 .frame(width: 28, height: 28)
                                 .background(category.isBuiltIn ? Color.primary.opacity(0.03) : Color.red.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
                         }

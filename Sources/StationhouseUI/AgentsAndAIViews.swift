@@ -174,7 +174,8 @@ public struct LocalAIView: View {
                                             Text("LOADED")
                                                 .font(.system(size: 9, weight: .bold, design: .rounded))
                                                 .foregroundStyle(.tertiary)
-                                            Text("\(status.loadedModels.count)")
+                                            let isUnknownCount = status.health == .unreachable || status.health == .unknown || (status.authRequired && status.loadedModels.isEmpty)
+                                            Text(isUnknownCount ? "--" : "\(status.loadedModels.count)")
                                                 .font(.system(size: 16, weight: .bold, design: .rounded))
                                                 .monospacedDigit()
                                         }

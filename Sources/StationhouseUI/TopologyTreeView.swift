@@ -51,6 +51,12 @@ public struct TopologyTreeView: View {
             }) {
                 return true
             }
+            if tree.children(of: node.id).contains(where: { child in
+                child.name.lowercased().contains(query) ||
+                (child.hardware?.lowercased().contains(query) ?? false)
+            }) {
+                return true
+            }
             return false
         }
         return roots.sorted { ($0.effectiveCategory, $0.name) < ($1.effectiveCategory, $1.name) }

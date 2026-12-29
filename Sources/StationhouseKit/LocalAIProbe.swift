@@ -150,7 +150,7 @@ public struct LocalAIProbe: Sendable {
                         kind: endpoint.kind,
                         health: .healthy,
                         loadedModels: healthModels,
-                        availableModelCount: healthModels.isEmpty ? 0 : healthModels.count,
+                        availableModelCount: healthModels.isEmpty ? nil : healthModels.count,
                         hostDeviceID: endpoint.hostDeviceID,
                         checkedAt: now
                     )
@@ -161,7 +161,7 @@ public struct LocalAIProbe: Sendable {
                     kind: endpoint.kind,
                     health: .healthy,
                     loadedModels: [],
-                    availableModelCount: 0,
+                    availableModelCount: nil,
                     hostDeviceID: endpoint.hostDeviceID,
                     checkedAt: now
                 )

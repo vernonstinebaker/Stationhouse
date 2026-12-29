@@ -4,6 +4,7 @@ import StationhouseKit
 public struct DashboardRootView: View {
     @Bindable var viewModel: StationhouseViewModel
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     #endif
@@ -21,7 +22,7 @@ public struct DashboardRootView: View {
         }
         #else
         regularLayout
-            .frame(minWidth: 880, minHeight: 560)
+            .frame(minWidth: 720, minHeight: 520)
         #endif
     }
 
@@ -52,7 +53,7 @@ public struct DashboardRootView: View {
             ForEach(StationhouseTab.allCases) { tab in
                 let isSelected = viewModel.selectedTab == tab
                 Button {
-                    withAnimation(.snappy(duration: 0.2)) {
+                    withAnimation(reduceMotion ? nil : .snappy(duration: 0.2)) {
                         viewModel.selectedTab = tab
                     }
                 } label: {
@@ -99,7 +100,7 @@ public struct DashboardRootView: View {
                         .font(.system(size: 12))
                         .foregroundStyle(.secondary)
                 }
-                Text(viewModel.selectedTab == .devices ? "Connections" : viewModel.selectedTab.title)
+                Text(viewModel.selectedTab.title)
                     .font(.system(size: 30, weight: .bold, design: .rounded))
                 Text(headerSubtitle)
                     .font(.system(size: 13))
@@ -116,7 +117,11 @@ public struct DashboardRootView: View {
                         color: viewModel.isDemoMode ? .orange : StationhousePalette.statusColor(for: .online)
                     )
                     if !viewModel.tailscalePeers.isEmpty {
-                        StatusPill("Tailscale", color: StationhousePalette.statusColor(for: .online))
+                        if viewModel.tailscaleStatusNote != nil {
+                            StatusPill("Tailscale (Stale)", color: .orange)
+                        } else {
+                            StatusPill("Tailscale", color: StationhousePalette.statusColor(for: .online))
+                        }
                     }
                     // Site switcher menu pill
                     Menu {
@@ -145,19 +150,21 @@ public struct DashboardRootView: View {
                 }
 
                 HStack(spacing: 8) {
-                    HStack(spacing: 6) {
-                        Image(systemName: "magnifyingglass")
-                            .font(.system(size: 11))
-                            .foregroundStyle(.secondary)
-                        TextField("Filter devices", text: $viewModel.searchText)
-                            .textFieldStyle(.plain)
-                            .font(.system(size: 12))
-                            .frame(width: 150)
+                    if viewModel.selectedTab == .devices || viewModel.selectedTab == .tree {
+                        HStack(spacing: 6) {
+                            Image(systemName: "magnifyingglass")
+                                .font(.system(size: 11))
+                                .foregroundStyle(.secondary)
+                            TextField("Filter devices", text: $viewModel.searchText)
+                                .textFieldStyle(.plain)
+                                .font(.system(size: 12))
+                                .frame(width: 150)
+                        }
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 6)
+                        .background(.ultraThinMaterial, in: Capsule())
+                        .overlay(Capsule().strokeBorder(Color.white.opacity(0.16), lineWidth: 1))
                     }
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 6)
-                    .background(.ultraThinMaterial, in: Capsule())
-                    .overlay(Capsule().strokeBorder(Color.white.opacity(0.16), lineWidth: 1))
 
                     Button {
                         Task { await viewModel.refresh() }
@@ -170,6 +177,7 @@ public struct DashboardRootView: View {
                     }
                     .buttonStyle(.plain)
                     .keyboardShortcut("r", modifiers: .command)
+                    .accessibilityLabel("Refresh probes")
                     .help("Refresh probes (⌘R)")
                 }
             }
@@ -185,7 +193,7 @@ public struct DashboardRootView: View {
                     ForEach([StationhouseTab.devices, .tree, .agents, .activity, .localAI]) { tab in
                         let selected = viewModel.selectedTab == tab
                         Button {
-                            withAnimation(.snappy(duration: 0.18)) {
+                            withAnimation(reduceMotion ? nil : .snappy(duration: 0.18)) {
                                 viewModel.selectedTab = tab
                             }
                         } label: {
@@ -209,6 +217,8 @@ public struct DashboardRootView: View {
                                 )
                         }
                         .buttonStyle(.plain)
+                        .accessibilityLabel(tab.title)
+                        .accessibilityAddTraits(selected ? .isSelected : [])
                     }
                 }
                 .padding(3)
@@ -253,7 +263,7 @@ public struct DashboardRootView: View {
     private func categoryChip(id: String?, title: String) -> some View {
         let selected = viewModel.selectedCategoryID == id
         return Button {
-            withAnimation(.snappy(duration: 0.18)) {
+            withAnimation(reduceMotion ? nil : .snappy(duration: 0.18)) {
                 viewModel.selectedCategoryID = id
             }
         } label: {
@@ -277,6 +287,8 @@ public struct DashboardRootView: View {
                 )
         }
         .buttonStyle(.plain)
+        .accessibilityLabel("Filter by \(title)")
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     private var headerSubtitle: String {
@@ -305,22 +317,17 @@ public struct DashboardRootView: View {
             .tag(StationhouseTab.tree)
 
             NavigationStack {
-                AgentsView(viewModel: viewModel)
+                CompactAgentsActivityView(viewModel: viewModel)
                     .navigationTitle("Agents")
+                    .toolbar { compactSiteMenu }
             }
             .tabItem { Label("Agents", systemImage: "point.3.connected.trianglepath.dotted") }
             .tag(StationhouseTab.agents)
 
             NavigationStack {
-                ActivityView(viewModel: viewModel)
-                    .navigationTitle("Activity")
-            }
-            .tabItem { Label("Activity", systemImage: "waveform.path.ecg") }
-            .tag(StationhouseTab.activity)
-
-            NavigationStack {
                 LocalAIView(viewModel: viewModel)
                     .navigationTitle("Local AI")
+                    .toolbar { compactSiteMenu }
             }
             .tabItem { Label("Local AI", systemImage: "cpu") }
             .tag(StationhouseTab.localAI)
@@ -333,6 +340,27 @@ public struct DashboardRootView: View {
             .tag(StationhouseTab.settings)
         }
         .tint(StationhousePalette.accentBright)
+    }
+
+    private struct CompactAgentsActivityView: View {
+        @Bindable var viewModel: StationhouseViewModel
+        @State private var mode = 0
+
+        var body: some View {
+            VStack(spacing: 8) {
+                Picker("View", selection: $mode) {
+                    Text("Peers").tag(0)
+                    Text("Activity").tag(1)
+                }
+                .pickerStyle(.segmented)
+                .padding(.horizontal, 16)
+                if mode == 0 {
+                    AgentsView(viewModel: viewModel)
+                } else {
+                    ActivityView(viewModel: viewModel)
+                }
+            }
+        }
     }
 
     private var compactSiteMenu: some ToolbarContent {

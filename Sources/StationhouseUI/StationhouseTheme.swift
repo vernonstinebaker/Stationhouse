@@ -139,7 +139,7 @@ public struct GlassCard<Content: View>: View {
             .overlay {
                 RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
                     .strokeBorder(
-                        colorScheme == .dark ? Color.white.opacity(0.18) : Color.white.opacity(0.85),
+                        colorScheme == .dark ? Color.white.opacity(0.18) : Color.primary.opacity(0.08),
                         lineWidth: 1
                     )
             }

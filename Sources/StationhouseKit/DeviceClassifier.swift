@@ -75,6 +75,17 @@ public struct DeviceClassifier: Codable, Sendable, Equatable {
         categories[index].displayName = trimmed
     }
 
+    public mutating func updateCategory(id: String, name: String, symbolName: String) throws {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { throw CategoryError.emptyName }
+        guard let index = categories.firstIndex(where: { $0.id == id }) else { throw CategoryError.unknownCategory(id) }
+        categories[index].displayName = trimmed
+        let trimmedSymbol = symbolName.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmedSymbol.isEmpty {
+            categories[index].symbolName = trimmedSymbol
+        }
+    }
+
     /// Updates `sortOrder` across categories to match `ids`. Any category ID not
     /// listed keeps its relative order after the listed IDs.
     public mutating func reorderCategories(ids: [String]) throws {

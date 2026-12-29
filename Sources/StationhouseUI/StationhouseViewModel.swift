@@ -272,9 +272,21 @@ public final class StationhouseViewModel {
                 return false
             }
             if query.isEmpty { return true }
-            return node.name.lowercased().contains(query) ||
+            if node.name.lowercased().contains(query) ||
                 (node.hardware?.lowercased().contains(query) ?? false) ||
-                node.kind.rawValue.lowercased().contains(query)
+                node.kind.rawValue.lowercased().contains(query) {
+                return true
+            }
+            if ipAddressesByDeviceID[node.id]?.contains(where: { $0.lowercased().contains(query) }) == true {
+                return true
+            }
+            if tree.children(of: node.id).contains(where: { child in
+                child.name.lowercased().contains(query) ||
+                (child.hardware?.lowercased().contains(query) ?? false)
+            }) {
+                return true
+            }
+            return false
         }
         return filtered.sorted { ($0.effectiveCategory, $0.name) < ($1.effectiveCategory, $1.name) }
     }
@@ -827,7 +839,7 @@ public final class StationhouseViewModel {
         guard !trimmed.isEmpty else { return }
         do {
             if let existingID = draft.id {
-                try classifier.renameCategory(id: existingID, to: trimmed)
+                try classifier.updateCategory(id: existingID, name: trimmed, symbolName: draft.symbolName)
             } else {
                 try classifier.addCustomCategory(named: trimmed, symbolName: draft.symbolName)
             }
