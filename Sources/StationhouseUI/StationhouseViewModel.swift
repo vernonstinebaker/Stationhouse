@@ -94,6 +94,9 @@ public final class StationhouseViewModel {
     public var tailscalePeers: [TailscalePeer]
     public var trafficSeries: [TrafficSample]
     public var telemetryByDevice: [String: StatV2Snapshot]
+    public var latencyMSByDevice: [String: Double] = [:]
+    public var arpEntryCount: Int = 0
+    public var bonjourRecordCount: Int = 0
     public var localAIStatuses: [LocalAIStatus]
     public var activityEvents: [ActivityEvent]
     public var controlAuditLog: [ControlAuditEntry] = []
@@ -244,12 +247,18 @@ public final class StationhouseViewModel {
         let result = await liveProvider.probe(at: sampleTime)
         now = sampleTime
         localAIStatuses = result.aiStatuses
+        arpEntryCount = result.arpEntries.count
+        bonjourRecordCount = result.bonjourRecords.count
+        for (id, rtt) in result.latencyMSByDeviceID {
+            latencyMSByDevice[id] = rtt
+        }
         for (id, snap) in result.telemetryByDeviceID {
             telemetryByDevice[id] = snap
         }
 
         var nextDevices: [DeviceNode] = []
 
+        // 1. Live Tailscale peers (with Direct / Relay / Offline paths)
         if let tsState = result.tailscaleState {
             switch tsState {
             case .available(let status):
@@ -266,9 +275,14 @@ public final class StationhouseViewModel {
                     let nodeID = "ts-\(peer.id)"
                     let inferredKind: DeviceKind = {
                         let os = peer.os.lowercased()
+                        let n = peer.hostName.lowercased()
                         if os == "ios" { return .phone }
                         if os == "ipados" { return .tablet }
                         if os.contains("tvos") { return .appleTV }
+                        if n.contains("spark") || n.contains("gpu") { return .server }
+                        if n.contains("pi") || n.contains("orangepi") || n.contains("radxa") { return .singleBoardComputer }
+                        if n.contains("nas") || n.contains("terra") || n.contains("synology") { return .nas }
+                        if n.contains("router") || n.contains("gw") { return .router }
                         if peer.isExitNode { return .server }
                         return .computer
                     }()
@@ -303,7 +317,65 @@ public final class StationhouseViewModel {
             }
         }
 
-        // Add any healthy local AI host as a visible device under "This Mac"
+        // 2. Live kernel ARP / neighbor table hosts (Home LAN)
+        for entry in result.arpEntries {
+            let vendor = DeepLANProbe.vendorHint(forMAC: entry.macAddress)
+            let inferredKind: DeviceKind = {
+                if let v = vendor?.lowercased() {
+                    if v.contains("ubiquiti") || v.contains("asus") { return .router }
+                    if v.contains("synology") || v.contains("qnap") { return .nas }
+                    if v.contains("raspberry") { return .singleBoardComputer }
+                    if v.contains("xiaomi") || v.contains("aqara") { return .bluetoothController }
+                    if v.contains("nest") || v.contains("resideo") { return .sensor }
+                }
+                return .hub
+            }()
+            let displayName = vendor.map { "\($0) (\((entry.ipAddress.split(separator: ".").last).map(String.init) ?? "LAN"))" } ?? "LAN Host .\((entry.ipAddress.split(separator: ".").last).map(String.init) ?? "?")"
+            let rawNode = DeviceNode(
+                id: "arp-\(entry.macAddress)",
+                siteID: "site-local",
+                name: displayName,
+                hardware: [entry.ipAddress, vendor].compactMap { $0 }.joined(separator: " · "),
+                kind: inferredKind,
+                reachability: .online,
+                lastSeen: sampleTime,
+                isTrackWhenOffline: true
+            )
+            let classified = classifier.classify(
+                rawNode,
+                hints: ClassificationHints(deviceKind: inferredKind, vendor: vendor, probeSource: "arp", name: displayName)
+            )
+            activityLog.record(device: classified, at: sampleTime)
+            nextDevices.append(classified)
+        }
+
+        // 3. Live Bonjour / mDNS discovered services
+        var bonjourByName: [String: [String]] = [:]
+        for rec in result.bonjourRecords {
+            bonjourByName[rec.name, default: []].append(rec.serviceType)
+        }
+        for (name, services) in bonjourByName.sorted(by: { $0.key < $1.key }) {
+            let kind = DeepLANProbe.kindFromServices(services)
+            let cleanServices = services.prefix(2).map { $0.replacingOccurrences(of: "._tcp", with: "").replacingOccurrences(of: "_", with: "") }.joined(separator: ", ")
+            let rawNode = DeviceNode(
+                id: "mdns-\(name.lowercased())",
+                siteID: "site-local",
+                name: name,
+                hardware: "Bonjour · \(cleanServices)",
+                kind: kind,
+                reachability: .online,
+                lastSeen: sampleTime,
+                isTrackWhenOffline: true
+            )
+            let classified = classifier.classify(
+                rawNode,
+                hints: ClassificationHints(deviceKind: kind, mdnsServices: services, probeSource: "mdns", name: name)
+            )
+            activityLog.record(device: classified, at: sampleTime)
+            nextDevices.append(classified)
+        }
+
+        // 4. Live Local AI server node
         if result.aiStatuses.contains(where: { $0.health == .healthy }) {
             let loadedNames = result.aiStatuses.flatMap(\.loadedModels).map(\.id)
             let localNode = classifier.classify(

@@ -20,34 +20,225 @@ public struct DashboardRootView: View {
         }
         #else
         regularLayout
-            .frame(minWidth: 760, minHeight: 520)
+            .frame(minWidth: 880, minHeight: 560)
         #endif
     }
 
     private var regularLayout: some View {
-        HStack(spacing: 0) {
-            mainSidebar
-                .frame(width: 224)
+        ZStack {
+            DuskAtmosphereBackground()
 
-            Divider()
-                .opacity(0.45)
+            HStack(spacing: 14) {
+                // Floating translucent pill rail (TailDeck-style)
+                floatingIconRail
+                    .padding(.leading, 14)
 
-            contentColumn
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-        }
-        .background(StationhousePalette.windowBackground)
-        .searchable(text: $viewModel.searchText, prompt: "Search devices")
-        .toolbar {
-            ToolbarItem(placement: .primaryAction) {
-                Button {
-                    Task { await viewModel.refresh() }
-                } label: {
-                    Label("Refresh", systemImage: "arrow.clockwise")
+                VStack(alignment: .leading, spacing: 12) {
+                    topHeaderBar
+
+                    if viewModel.selectedTab == .devices {
+                        topPillStrip
+                    }
+
+                    contentColumn
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
-                .keyboardShortcut("r", modifiers: .command)
-                .help("Refresh snapshots (⌘R)")
+                .padding(.top, 14)
             }
         }
+    }
+
+    private var floatingIconRail: some View {
+        VStack(spacing: 10) {
+            ForEach(StationhouseTab.allCases) { tab in
+                let isSelected = viewModel.selectedTab == tab
+                Button {
+                    withAnimation(.snappy(duration: 0.2)) {
+                        viewModel.selectedTab = tab
+                    }
+                } label: {
+                    Image(systemName: tab.symbolName)
+                        .font(.system(size: 14, weight: isSelected ? .bold : .medium))
+                        .foregroundStyle(isSelected ? Color.white : Color.primary.opacity(0.78))
+                        .frame(width: 36, height: 36)
+                        .background {
+                            if isSelected {
+                                Circle().fill(Color.white.opacity(0.22))
+                            }
+                        }
+                }
+                .buttonStyle(.plain)
+                .help(tab.title)
+                .accessibilityLabel(tab.title)
+            }
+        }
+        .padding(.vertical, 10)
+        .padding(.horizontal, 6)
+        .background(.ultraThinMaterial, in: Capsule())
+        .overlay(Capsule().strokeBorder(Color.white.opacity(0.20), lineWidth: 1))
+        .shadow(color: .black.opacity(0.22), radius: 14, y: 6)
+    }
+
+    private var topHeaderBar: some View {
+        HStack(alignment: .center, spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 8) {
+                    Circle()
+                        .fill(StationhousePalette.accentBright)
+                        .frame(width: 8, height: 8)
+                    Text("Stationhouse")
+                        .font(.system(size: 12, weight: .bold, design: .rounded))
+                    Text(viewModel.selectedSite?.name ?? "All Sites")
+                        .font(.system(size: 12))
+                        .foregroundStyle(.secondary)
+                }
+                Text(viewModel.selectedTab == .devices ? "Connections" : viewModel.selectedTab.title)
+                    .font(.system(size: 30, weight: .bold, design: .rounded))
+                Text(headerSubtitle)
+                    .font(.system(size: 13))
+                    .foregroundStyle(.secondary)
+            }
+
+            Spacer()
+
+            // Live / Tailscale status pills + filter search + refresh
+            VStack(alignment: .trailing, spacing: 8) {
+                HStack(spacing: 8) {
+                    StatusPill(
+                        viewModel.isDemoMode ? "Demo Fixtures" : "Live",
+                        color: viewModel.isDemoMode ? .orange : StationhousePalette.statusColor(for: .online)
+                    )
+                    if !viewModel.tailscalePeers.isEmpty {
+                        StatusPill("Tailscale", color: StationhousePalette.statusColor(for: .online))
+                    }
+                    // Site switcher menu pill
+                    Menu {
+                        Button("All Sites") { viewModel.selectedSiteID = nil }
+                        Divider()
+                        ForEach(viewModel.siteSwitcherItems) { item in
+                            Button("\(item.name) (\(item.badgeText))") {
+                                viewModel.selectedSiteID = item.id
+                            }
+                        }
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "building.2")
+                                .font(.system(size: 10, weight: .semibold))
+                            Text(viewModel.selectedSite?.name ?? "All Sites")
+                                .font(.system(size: 11, weight: .semibold, design: .rounded))
+                            Image(systemName: "chevron.down")
+                                .font(.system(size: 9, weight: .bold))
+                        }
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 4)
+                        .background(.ultraThinMaterial, in: Capsule())
+                        .overlay(Capsule().strokeBorder(Color.white.opacity(0.18), lineWidth: 1))
+                    }
+                    .buttonStyle(.plain)
+                }
+
+                HStack(spacing: 8) {
+                    HStack(spacing: 6) {
+                        Image(systemName: "magnifyingglass")
+                            .font(.system(size: 11))
+                            .foregroundStyle(.secondary)
+                        TextField("Filter devices", text: $viewModel.searchText)
+                            .textFieldStyle(.plain)
+                            .font(.system(size: 12))
+                            .frame(width: 150)
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
+                    .background(.ultraThinMaterial, in: Capsule())
+                    .overlay(Capsule().strokeBorder(Color.white.opacity(0.16), lineWidth: 1))
+
+                    Button {
+                        Task { await viewModel.refresh() }
+                    } label: {
+                        Image(systemName: "arrow.clockwise")
+                            .font(.system(size: 12, weight: .semibold))
+                            .frame(width: 30, height: 30)
+                            .background(.ultraThinMaterial, in: Circle())
+                            .overlay(Circle().strokeBorder(Color.white.opacity(0.16), lineWidth: 1))
+                    }
+                    .buttonStyle(.plain)
+                    .keyboardShortcut("r", modifiers: .command)
+                    .help("Refresh probes (⌘R)")
+                }
+            }
+        }
+        .padding(.horizontal, 20)
+    }
+
+    private var topPillStrip: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 12) {
+                // View switcher pill group
+                HStack(spacing: 2) {
+                    ForEach([StationhouseTab.devices, .agents, .activity]) { tab in
+                        let selected = viewModel.selectedTab == tab
+                        Button {
+                            withAnimation(.snappy(duration: 0.18)) {
+                                viewModel.selectedTab = tab
+                            }
+                        } label: {
+                            Text(tab.title)
+                                .font(.system(size: 12, weight: selected ? .semibold : .medium, design: .rounded))
+                                .padding(.horizontal, 14)
+                                .padding(.vertical, 6)
+                                .background {
+                                    if selected {
+                                        Capsule().fill(Color.white.opacity(0.24))
+                                    }
+                                }
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(3)
+                .background(.ultraThinMaterial, in: Capsule())
+                .overlay(Capsule().strokeBorder(Color.white.opacity(0.18), lineWidth: 1))
+
+                // Category filter pill group
+                HStack(spacing: 2) {
+                    categoryChip(id: nil, title: "All")
+                    ForEach(viewModel.classifier.sortedCategories) { cat in
+                        categoryChip(id: cat.id, title: cat.displayName)
+                    }
+                }
+                .padding(3)
+                .background(.ultraThinMaterial, in: Capsule())
+                .overlay(Capsule().strokeBorder(Color.white.opacity(0.18), lineWidth: 1))
+            }
+            .padding(.horizontal, 20)
+        }
+    }
+
+    private func categoryChip(id: String?, title: String) -> some View {
+        let selected = viewModel.selectedCategoryID == id
+        return Button {
+            withAnimation(.snappy(duration: 0.18)) {
+                viewModel.selectedCategoryID = id
+            }
+        } label: {
+            Text(title)
+                .font(.system(size: 12, weight: selected ? .semibold : .medium, design: .rounded))
+                .padding(.horizontal, 14)
+                .padding(.vertical, 6)
+                .background {
+                    if selected {
+                        Capsule().fill(Color.white.opacity(0.24))
+                    }
+                }
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var headerSubtitle: String {
+        if viewModel.isDemoMode {
+            return "Synthetic golden fixtures — Tailscale, LAN, and Local AI preview"
+        }
+        return "Tailscale (\(viewModel.tailscalePeers.count)), LAN ARP (\(viewModel.arpEntryCount)), Bonjour (\(viewModel.bonjourRecordCount)), and Local AI"
     }
 
     private var compactLayout: some View {
@@ -88,7 +279,7 @@ public struct DashboardRootView: View {
             .tabItem { Label("Settings", systemImage: "gearshape") }
             .tag(StationhouseTab.settings)
         }
-        .tint(StationhousePalette.accent)
+        .tint(StationhousePalette.accentBright)
     }
 
     private var compactSiteMenu: some ToolbarContent {
@@ -120,149 +311,6 @@ public struct DashboardRootView: View {
                     .font(.system(size: 10, weight: .bold))
             }
         }
-    }
-
-    private var mainSidebar: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(spacing: 10) {
-                RoundedRectangle(cornerRadius: 9, style: .continuous)
-                    .fill(StationhousePalette.accent)
-                    .frame(width: 28, height: 28)
-                    .overlay {
-                        Image(systemName: "dot.radiowaves.left.and.right")
-                            .font(.system(size: 13, weight: .bold))
-                            .foregroundStyle(.white)
-                    }
-                VStack(alignment: .leading, spacing: 0) {
-                    Text("Stationhouse")
-                        .font(.system(size: 14, weight: .bold, design: .rounded))
-                    Text(viewModel.isDemoMode ? "Demo Fixtures" : "Live · Read-Only")
-                        .font(.system(size: 10, weight: .medium))
-                        .foregroundStyle(viewModel.isDemoMode ? Color.orange : StationhousePalette.accentBright)
-                }
-            }
-            .padding(.horizontal, 14)
-            .padding(.top, 16)
-
-            VStack(alignment: .leading, spacing: 4) {
-                SectionMicroLabel("Views")
-                    .padding(.horizontal, 14)
-                    .padding(.bottom, 2)
-
-                ForEach([StationhouseTab.devices, .agents, .activity, .localAI]) { tab in
-                    sidebarTabButton(tab)
-                }
-            }
-
-            Divider()
-                .opacity(0.4)
-                .padding(.horizontal, 14)
-
-            VStack(alignment: .leading, spacing: 4) {
-                SectionMicroLabel("Sites")
-                    .padding(.horizontal, 14)
-                    .padding(.bottom, 2)
-
-                siteButton(id: nil, title: "All Sites", badge: "\(viewModel.sites.count)", color: StationhousePalette.accent)
-
-                ForEach(viewModel.siteSwitcherItems) { item in
-                    siteButton(
-                        id: item.id,
-                        title: item.name,
-                        badge: item.badgeText,
-                        color: StationhousePalette.siteColor(for: item.connectivity)
-                    )
-                }
-            }
-
-            Spacer()
-
-            VStack(spacing: 8) {
-                if !viewModel.trafficSeries.isEmpty {
-                    GlassCard(cornerRadius: 12, padding: 10) {
-                        VStack(alignment: .leading, spacing: 6) {
-                            HStack {
-                                SectionMicroLabel("Mesh Traffic")
-                                Spacer()
-                                Text(DashboardFormatting.formatByteRate(viewModel.latestRxRate))
-                                    .font(.system(size: 10, weight: .semibold, design: .rounded))
-                                    .monospacedDigit()
-                                    .foregroundStyle(StationhousePalette.accentBright)
-                            }
-                            SparklineView(
-                                values: viewModel.trafficSeries.map(\.rxBytesPerSecond),
-                                strokeColor: StationhousePalette.accentBright,
-                                height: 24
-                            )
-                        }
-                    }
-                    .padding(.horizontal, 10)
-                }
-
-                sidebarTabButton(.settings)
-                    .padding(.bottom, 10)
-            }
-        }
-        .background(Color.primary.opacity(0.02))
-    }
-
-    private func sidebarTabButton(_ tab: StationhouseTab) -> some View {
-        let isSelected = viewModel.selectedTab == tab
-        return Button {
-            viewModel.selectedTab = tab
-        } label: {
-            HStack(spacing: 10) {
-                Image(systemName: tab.symbolName)
-                    .font(.system(size: 13, weight: .medium))
-                    .frame(width: 20)
-                Text(tab.title)
-                    .font(.system(size: 13, weight: isSelected ? .semibold : .regular, design: .rounded))
-                Spacer()
-            }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
-            .foregroundStyle(isSelected ? StationhousePalette.accent : Color.primary)
-            .background {
-                if isSelected {
-                    RoundedRectangle(cornerRadius: 9, style: .continuous)
-                        .fill(StationhousePalette.accent.opacity(0.12))
-                }
-            }
-        }
-        .buttonStyle(.plain)
-        .padding(.horizontal, 8)
-    }
-
-    private func siteButton(id: String?, title: String, badge: String, color: Color) -> some View {
-        let isSelected = viewModel.selectedSiteID == id && viewModel.selectedTab == .devices
-        return Button {
-            viewModel.selectedSiteID = id
-            viewModel.selectedTab = .devices
-        } label: {
-            HStack(spacing: 8) {
-                StatusDot(color: color, size: 7, glow: isSelected)
-                Text(title)
-                    .font(.system(size: 12, weight: isSelected ? .semibold : .regular, design: .rounded))
-                    .lineLimit(1)
-                Spacer()
-                Text(badge)
-                    .font(.system(size: 9, weight: .bold, design: .rounded))
-                    .foregroundStyle(color)
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 2)
-                    .background(color.opacity(0.11), in: Capsule())
-            }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 6)
-            .background {
-                if isSelected {
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .fill(Color.primary.opacity(0.06))
-                }
-            }
-        }
-        .buttonStyle(.plain)
-        .padding(.horizontal, 8)
     }
 
     @ViewBuilder

@@ -10,79 +10,86 @@ public struct DevicesView: View {
     }
 
     public var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
-                headerBanner
-
-                if let error = viewModel.lastErrorMessage {
-                    GlassCard(cornerRadius: 12, padding: 12) {
-                        HStack(spacing: 10) {
-                            Image(systemName: "exclamationmark.triangle.fill")
-                                .foregroundStyle(.orange)
-                            Text(error)
-                                .font(.callout)
-                            Spacer()
-                            Button("Dismiss") { viewModel.lastErrorMessage = nil }
-                                .buttonStyle(.borderless)
-                        }
-                    }
-                }
-
-                if let site = viewModel.selectedSite, site.connectivity == .dormant {
-                    GlassCard(cornerRadius: 14, padding: 14) {
-                        HStack(spacing: 12) {
-                            Image(systemName: "moon.zzz.fill")
-                                .font(.title3)
-                                .foregroundStyle(StationhousePalette.siteColor(for: .dormant))
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("\(site.name) is dormant")
-                                    .font(.system(size: 14, weight: .semibold, design: .rounded))
-                                Text("Showing last-known devices. Stationhouse resumes automatically when this site comes online.")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                            }
-                            Spacer()
-                            StatusPill("Dormant", color: StationhousePalette.siteColor(for: .dormant))
-                        }
-                    }
-                }
-
-                kpiGrid
-
-                categoryFilterStrip
-
-                if viewModel.groupedDevices.isEmpty {
-                    GlassCard(cornerRadius: 16, padding: 28) {
-                        ContentUnavailableView(
-                            viewModel.searchText.isEmpty ? "No Devices Recorded" : "No Matching Devices",
-                            systemImage: viewModel.searchText.isEmpty ? "desktopcomputer" : "magnifyingglass",
-                            description: Text(viewModel.searchText.isEmpty
-                                ? "Configure a site collector or add a direct node in Settings."
-                                : "Try clearing your search or switching sites.")
-                        )
-                        .frame(maxWidth: .infinity)
-                    }
-                } else {
-                    ForEach(viewModel.groupedDevices, id: \.category.id) { group in
-                        VStack(alignment: .leading, spacing: 10) {
-                            HStack {
-                                SectionMicroLabel(group.category.displayName, systemImage: group.category.symbolName)
-                                TagBadge("\(group.devices.count)", tint: StationhousePalette.accent)
+        HStack(alignment: .top, spacing: 18) {
+            // Main device card grid column
+            ScrollView {
+                VStack(alignment: .leading, spacing: 18) {
+                    if let error = viewModel.lastErrorMessage {
+                        GlassCard(cornerRadius: 14, padding: 12) {
+                            HStack(spacing: 10) {
+                                Image(systemName: "exclamationmark.triangle.fill")
+                                    .foregroundStyle(.orange)
+                                Text(error)
+                                    .font(.callout)
                                 Spacer()
+                                Button("Dismiss") { viewModel.lastErrorMessage = nil }
+                                    .buttonStyle(.borderless)
                             }
-                            .padding(.horizontal, 2)
+                        }
+                    }
 
-                            LazyVGrid(columns: [GridItem(.adaptive(minimum: 250, maximum: 420), spacing: 12)], spacing: 12) {
-                                ForEach(group.devices) { device in
-                                    DeviceCardView(
-                                        device: device,
-                                        telemetry: viewModel.telemetryByDevice[device.id],
-                                        childCount: viewModel.children(of: device).count,
-                                        siteLabel: viewModel.selectedSiteID == nil ? viewModel.siteName(for: device.siteID) : nil,
-                                        now: viewModel.now
-                                    ) {
-                                        if viewModel.children(of: device).count > 0 || device.kind == .bluetoothController {
-                                            viewModel.selectedGateway = device
+                    if let site = viewModel.selectedSite, site.connectivity == .dormant {
+                        GlassCard(cornerRadius: 14, padding: 14) {
+                            HStack(spacing: 12) {
+                                Image(systemName: "moon.zzz.fill")
+                                    .font(.title3)
+                                    .foregroundStyle(StationhousePalette.siteColor(for: .dormant))
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("\(site.name) is dormant")
+                                        .font(.system(size: 14, weight: .semibold, design: .rounded))
+                                    Text("Showing last-known devices. Resumes automatically when reachable.")
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                                StatusPill("Dormant", color: StationhousePalette.siteColor(for: .dormant))
+                            }
+                        }
+                    }
+
+                    if viewModel.groupedDevices.isEmpty {
+                        GlassCard(cornerRadius: 18, padding: 32) {
+                            ContentUnavailableView(
+                                viewModel.searchText.isEmpty ? "Discovering Devices…" : "No Matching Devices",
+                                systemImage: viewModel.searchText.isEmpty ? "dot.radiowaves.left.and.right" : "magnifyingglass",
+                                description: Text(viewModel.searchText.isEmpty
+                                    ? "Probing Tailscale, ARP neighbor table, Bonjour/mDNS, and Local AI metadata."
+                                    : "Try clearing your search or switching category.")
+                            )
+                            .frame(maxWidth: .infinity)
+                        }
+                    } else {
+                        ForEach(viewModel.groupedDevices, id: \.category.id) { group in
+                            let onlineInGroup = group.devices.filter { $0.reachability == .online }.count
+                            VStack(alignment: .leading, spacing: 10) {
+                                HStack {
+                                    Text(group.category.displayName.uppercased())
+                                        .font(.system(size: 11, weight: .bold, design: .rounded))
+                                        .tracking(0.8)
+                                        .foregroundStyle(.primary.opacity(0.75))
+                                    Spacer()
+                                    Text("\(onlineInGroup) of \(group.devices.count) online")
+                                        .font(.system(size: 11, weight: .medium, design: .rounded))
+                                        .monospacedDigit()
+                                        .foregroundStyle(.secondary)
+                                }
+                                .padding(.horizontal, 4)
+
+                                LazyVGrid(
+                                    columns: [GridItem(.adaptive(minimum: 220, maximum: 300), spacing: 14)],
+                                    spacing: 14
+                                ) {
+                                    ForEach(group.devices) { device in
+                                        DeviceCardView(
+                                            device: device,
+                                            telemetry: viewModel.telemetryByDevice[device.id],
+                                            latencyMS: viewModel.latencyMSByDevice[device.id],
+                                            childCount: viewModel.children(of: device).count,
+                                            now: viewModel.now
+                                        ) {
+                                            if viewModel.children(of: device).count > 0 || device.kind == .bluetoothController {
+                                                viewModel.selectedGateway = device
+                                            }
                                         }
                                     }
                                 }
@@ -90,9 +97,16 @@ public struct DevicesView: View {
                         }
                     }
                 }
+                .padding(.bottom, 24)
             }
-            .padding(20)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+            // Right-hand inspector column: Tailscale traffic + Local models (shown on wide windows)
+            rightInspectorColumn
+                .frame(width: 280)
         }
+        .padding(.horizontal, 20)
+        .padding(.top, 6)
         .sheet(item: $viewModel.selectedGateway) { gateway in
             GatewayDetailSheet(
                 gateway: gateway,
@@ -103,204 +117,252 @@ public struct DevicesView: View {
         }
     }
 
-    private var headerBanner: some View {
-        HStack(alignment: .firstTextBaseline) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(viewModel.selectedSite?.name ?? "All Sites")
-                    .font(.system(size: 26, weight: .bold, design: .rounded))
-                Text(subtitleText)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-            }
-            Spacer()
-            if let site = viewModel.selectedSite {
-                StatusPill(
-                    site.connectivity.rawValue.capitalized,
-                    color: StationhousePalette.siteColor(for: site.connectivity)
-                )
-            }
-        }
-    }
+    private var rightInspectorColumn: some View {
+        ScrollView {
+            VStack(spacing: 14) {
+                // Tailscale live peers card
+                GlassCard(cornerRadius: 18, padding: 14) {
+                    VStack(alignment: .leading, spacing: 12) {
+                        HStack {
+                            Text("Tailscale")
+                                .font(.system(size: 15, weight: .semibold, design: .rounded))
+                            Spacer()
+                            let onlinePeers = viewModel.tailscalePeers.filter(\.isOnline).count
+                            Text("\(onlinePeers) of \(viewModel.tailscalePeers.count) online")
+                                .font(.system(size: 11))
+                                .monospacedDigit()
+                                .foregroundStyle(.secondary)
+                        }
 
-    private var subtitleText: String {
-        if viewModel.selectedSiteID == nil {
-            return "\(viewModel.sites.count) sites · \(viewModel.scopedDevices.count) tracked devices"
-        }
-        return "\(viewModel.onlineDeviceCount) online · \(viewModel.sleepingOrOfflineCount) sleeping or offline"
-    }
+                        if viewModel.tailscalePeers.isEmpty {
+                            Text(viewModel.tailscaleStatusNote ?? "No Tailscale peers reported.")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        } else {
+                            let activePeers = viewModel.tailscalePeers
+                                .sorted { ($0.isOnline ? 0 : 1, $1.rxBytes + $1.txBytes) < ($1.isOnline ? 0 : 1, $0.rxBytes + $0.txBytes) }
+                                .prefix(5)
+                            ForEach(Array(activePeers)) { peer in
+                                VStack(alignment: .leading, spacing: 5) {
+                                    HStack(spacing: 6) {
+                                        StatusDot(
+                                            color: peer.isOnline ? StationhousePalette.statusColor(for: .online) : StationhousePalette.statusColor(for: .offline),
+                                            size: 6,
+                                            glow: peer.isOnline
+                                        )
+                                        Text(peer.hostName)
+                                            .font(.system(size: 12, weight: .semibold, design: .rounded))
+                                            .lineLimit(1)
+                                        Spacer()
+                                        Text(pathLabel(peer.path))
+                                            .font(.system(size: 10, weight: .medium))
+                                            .foregroundStyle(.secondary)
+                                    }
+                                    HStack {
+                                        VStack(alignment: .leading, spacing: 0) {
+                                            Text("Sent").font(.system(size: 9)).foregroundStyle(.tertiary)
+                                            Text(formatCompactBytes(peer.txBytes))
+                                                .font(.system(size: 11, weight: .bold, design: .rounded))
+                                                .monospacedDigit()
+                                        }
+                                        Spacer()
+                                        VStack(alignment: .trailing, spacing: 0) {
+                                            Text("Received").font(.system(size: 9)).foregroundStyle(.tertiary)
+                                            Text(formatCompactBytes(peer.rxBytes))
+                                                .font(.system(size: 11, weight: .bold, design: .rounded))
+                                                .monospacedDigit()
+                                        }
+                                    }
+                                }
+                                .padding(.vertical, 3)
+                            }
+                        }
 
-    private var kpiGrid: some View {
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: 124), spacing: 12)], spacing: 12) {
-            KPIStatCard(
-                title: "Online",
-                value: "\(viewModel.onlineDeviceCount)",
-                subtitle: "Reachable now",
-                systemImage: "checkmark.circle.fill",
-                tint: StationhousePalette.statusColor(for: .online)
-            )
-            KPIStatCard(
-                title: "Sleeping / Off",
-                value: "\(viewModel.sleepingOrOfflineCount)",
-                subtitle: "Tracked offline",
-                systemImage: "moon.zzz.fill",
-                tint: StationhousePalette.statusColor(for: .sleeping)
-            )
-            KPIStatCard(
-                title: "Local AI",
-                value: "\(viewModel.healthyAICount)/\(viewModel.localAIStatuses.count)",
-                subtitle: "Healthy endpoints",
-                systemImage: "cpu.fill",
-                tint: StationhousePalette.accent
-            )
-            KPIStatCard(
-                title: "Mesh Rx",
-                value: DashboardFormatting.formatByteRate(viewModel.latestRxRate),
-                subtitle: "Tx \(DashboardFormatting.formatByteRate(viewModel.latestTxRate))",
-                systemImage: "arrow.up.arrow.down",
-                tint: StationhousePalette.accentBright
-            )
-        }
-    }
+                        if !viewModel.trafficSeries.isEmpty {
+                            SparklineView(
+                                values: viewModel.trafficSeries.map(\.rxBytesPerSecond),
+                                strokeColor: StationhousePalette.accentBright,
+                                height: 34
+                            )
+                        }
 
-    private var categoryFilterStrip: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                filterPill(title: "All", symbol: "square.grid.2x2", isSelected: viewModel.selectedCategoryID == nil) {
-                    withAnimation(reduceMotion ? nil : .snappy) {
-                        viewModel.selectedCategoryID = nil
-                    }
-                }
-                ForEach(viewModel.classifier.sortedCategories) { category in
-                    filterPill(
-                        title: category.displayName,
-                        symbol: category.symbolName,
-                        isSelected: viewModel.selectedCategoryID == category.id
-                    ) {
-                        withAnimation(reduceMotion ? nil : .snappy) {
-                            viewModel.selectedCategoryID = category.id
+                        if !viewModel.isDemoMode {
+                            HStack(spacing: 8) {
+                                TagBadge("ARP \(viewModel.arpEntryCount)", tint: StationhousePalette.accentBright)
+                                TagBadge("mDNS \(viewModel.bonjourRecordCount)", tint: StationhousePalette.accentBright)
+                            }
                         }
                     }
                 }
+
+                // Local models metadata-only card
+                GlassCard(cornerRadius: 18, padding: 14) {
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack {
+                            Text("Local models")
+                                .font(.system(size: 15, weight: .semibold, design: .rounded))
+                            Spacer()
+                            TagBadge("GET only", tint: StationhousePalette.accentBright)
+                        }
+                        if viewModel.localAIStatuses.isEmpty {
+                            Text("No local AI endpoints responding.")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        } else {
+                            ForEach(viewModel.localAIStatuses) { status in
+                                VStack(alignment: .leading, spacing: 3) {
+                                    HStack {
+                                        Text(status.name)
+                                            .font(.system(size: 12, weight: .semibold, design: .rounded))
+                                            .lineLimit(1)
+                                        Spacer()
+                                        StatusDot(
+                                            color: StationhousePalette.aiHealthColor(for: status.health),
+                                            size: 6,
+                                            glow: status.health == .healthy
+                                        )
+                                        Text(status.health == .healthy ? "Up" : status.health.rawValue.capitalized)
+                                            .font(.system(size: 10, weight: .semibold))
+                                            .foregroundStyle(StationhousePalette.aiHealthColor(for: status.health))
+                                    }
+                                    if let firstModel = status.loadedModels.first {
+                                        Text(firstModel.id)
+                                            .font(.system(size: 10, design: .monospaced))
+                                            .foregroundStyle(.secondary)
+                                            .lineLimit(1)
+                                            .truncationMode(.middle)
+                                        if status.loadedModels.count > 1 {
+                                            Text("+\(status.loadedModels.count - 1) more model(s)")
+                                                .font(.system(size: 9))
+                                                .foregroundStyle(.tertiary)
+                                        }
+                                    } else {
+                                        Text(status.health == .unreachable ? "Unreachable (--)" : "No model loaded")
+                                            .font(.system(size: 10))
+                                            .foregroundStyle(.tertiary)
+                                    }
+                                }
+                                .padding(.vertical, 2)
+                            }
+                        }
+                        Text("Polling reads metadata only and never loads a model.")
+                            .font(.system(size: 9))
+                            .foregroundStyle(.tertiary)
+                    }
+                }
             }
-            .padding(.vertical, 2)
+            .padding(.bottom, 24)
         }
     }
 
-    private func filterPill(title: String, symbol: String, isSelected: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(spacing: 6) {
-                Image(systemName: symbol)
-                    .font(.system(size: 11, weight: .semibold))
-                Text(title)
-                    .font(.system(size: 12, weight: .semibold, design: .rounded))
-            }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 7)
-            .background {
-                Capsule()
-                    .fill(isSelected ? AnyShapeStyle(StationhousePalette.accent) : AnyShapeStyle(.thinMaterial))
-            }
-            .foregroundStyle(isSelected ? Color.white : Color.primary)
-            .overlay {
-                Capsule()
-                    .strokeBorder(isSelected ? Color.clear : Color.primary.opacity(0.08), lineWidth: 1)
-            }
+    private func pathLabel(_ path: TailscalePeerPath) -> String {
+        switch path {
+        case .direct: "Direct"
+        case .relay(let r): "Relay · \(r.uppercased())"
+        case .offline: "Offline"
         }
-        .buttonStyle(.plain)
+    }
+
+    private func formatCompactBytes(_ bytes: UInt64) -> String {
+        let d = Double(bytes)
+        if d >= 1_073_741_824 { return String(format: "%.1f GB", d / 1_073_741_824) }
+        if d >= 1_048_576 { return String(format: "%.1f MB", d / 1_048_576) }
+        if d >= 1024 { return String(format: "%.0f KB", d / 1024) }
+        return "\(bytes) B"
     }
 }
 
 struct DeviceCardView: View {
     let device: DeviceNode
     let telemetry: StatV2Snapshot?
+    let latencyMS: Double?
     let childCount: Int
-    let siteLabel: String?
     let now: Date
     let onTap: () -> Void
 
     var body: some View {
         Button(action: onTap) {
-            GlassCard(cornerRadius: 16, padding: 14) {
+            GlassCard(cornerRadius: 20, padding: 14) {
                 VStack(alignment: .leading, spacing: 10) {
-                    HStack(alignment: .top, spacing: 10) {
-                        Image(systemName: symbolName(for: device.kind))
-                            .font(.system(size: 15, weight: .semibold))
-                            .foregroundStyle(StationhousePalette.statusColor(for: device.reachability))
-                            .frame(width: 34, height: 34)
-                            .background(
-                                StationhousePalette.statusColor(for: device.reachability).opacity(0.12),
-                                in: RoundedRectangle(cornerRadius: 10, style: .continuous)
-                            )
-
-                        VStack(alignment: .leading, spacing: 2) {
-                            HStack(spacing: 6) {
-                                Text(device.name)
-                                    .font(.system(size: 14, weight: .semibold, design: .rounded))
-                                    .foregroundStyle(.primary)
-                                    .lineLimit(1)
-                                if device.categorySource == .manual {
-                                    TagBadge("Pinned", tint: StationhousePalette.accent)
-                                }
-                            }
-                            Text(device.hardware ?? device.kind.rawValue.capitalized)
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                                .lineLimit(1)
-                        }
-                        Spacer(minLength: 4)
+                    // Top status header matching TailDeck cards
+                    HStack(spacing: 6) {
                         StatusDot(
                             color: StationhousePalette.statusColor(for: device.reachability),
-                            size: 8,
+                            size: 7,
                             glow: device.reachability == .online
                         )
+                        Text(topBadgeText)
+                            .font(.system(size: 11, weight: .semibold, design: .rounded))
+                            .foregroundStyle(.primary.opacity(0.9))
+                            .lineLimit(1)
+                        Spacer()
+                        if device.categorySource == .manual {
+                            TagBadge("Pinned", tint: StationhousePalette.accentBright)
+                        } else if childCount > 0 {
+                            Text("\(childCount) linked")
+                                .font(.system(size: 10, weight: .semibold))
+                                .monospacedDigit()
+                                .foregroundStyle(StationhousePalette.accentBright)
+                        }
                     }
 
-                        if let telemetry {
-                            HStack(spacing: 12) {
-                                metricChip(label: "CPU", value: DashboardFormatting.formatPercent(telemetry.cpuPercent))
-                                metricChip(label: "GPU", value: DashboardFormatting.formatPercent(telemetry.gpuPercent))
-                                metricChip(
-                                    label: "MEM",
-                                    value: telemetry.memUsedMB.map { "\($0 / 1024)G" } ?? "--"
-                                )
-                                metricChip(
-                                    label: "TMP",
-                                    value: telemetry.temperatureC.map { "\($0)°C" } ?? "--"
-                                )
-                            }
+                    // Prominent shaded hardware illustration
+                    DeviceArtworkView(
+                        kind: device.kind,
+                        name: device.name,
+                        isOnline: device.reachability == .online,
+                        size: 98
+                    )
+                    .frame(maxWidth: .infinity, alignment: .center)
+                    .padding(.vertical, 2)
+
+                    // Title + subtitle
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(device.name)
+                            .font(.system(size: 16, weight: .bold, design: .rounded))
+                            .foregroundStyle(.primary)
+                            .lineLimit(1)
+                        Text(device.hardware ?? device.kind.rawValue.capitalized)
+                            .font(.system(size: 11))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+
+                    Spacer(minLength: 0)
+
+                    // Live telemetry / latency / last-seen footer
+                    if let telemetry {
+                        HStack(spacing: 10) {
+                            metricInline("CPU", DashboardFormatting.formatPercent(telemetry.cpuPercent))
+                            metricInline("GPU", DashboardFormatting.formatPercent(telemetry.gpuPercent))
+                            metricInline("MEM", telemetry.memUsedMB.map { "\($0 / 1024)G" } ?? "--")
                         }
-
-                        Spacer(minLength: 0)
-
+                    } else if let latencyMS {
                         HStack(spacing: 6) {
-                        StatusPill(
-                            ReachabilityBadge.label(for: device.reachability),
-                            color: StationhousePalette.statusColor(for: device.reachability),
-                            showDot: false
-                        )
-                        if let lastSeen = DashboardFormatting.lastSeenText(for: device, relativeTo: now) {
-                            Text("Seen \(lastSeen)")
-                                .font(.system(size: 10, weight: .medium))
+                            Text(String(format: "RTT %.1f ms", latencyMS))
+                                .font(.system(size: 11, weight: .semibold, design: .rounded))
                                 .monospacedDigit()
-                                .foregroundStyle(.secondary)
-                        }
-                        if let siteLabel {
-                            TagBadge(siteLabel, tint: .secondary)
-                        }
-                        Spacer()
-                        if childCount > 0 {
-                            HStack(spacing: 3) {
-                                Text("\(childCount) linked")
-                                    .font(.system(size: 10, weight: .semibold))
+                                .foregroundStyle(StationhousePalette.statusColor(for: .online))
+                            Spacer()
+                            if let lastSeen = DashboardFormatting.lastSeenText(for: device, relativeTo: now) {
+                                Text(lastSeen)
+                                    .font(.system(size: 10))
                                     .monospacedDigit()
-                                Image(systemName: "chevron.right")
-                                    .font(.system(size: 9, weight: .bold))
+                                    .foregroundStyle(.tertiary)
                             }
-                            .foregroundStyle(StationhousePalette.accent)
                         }
+                    } else if let lastSeen = DashboardFormatting.lastSeenText(for: device, relativeTo: now) {
+                        Text("\(ReachabilityBadge.label(for: device.reachability)) · Seen \(lastSeen)")
+                            .font(.system(size: 11, weight: .medium))
+                            .monospacedDigit()
+                            .foregroundStyle(StationhousePalette.statusColor(for: device.reachability))
+                    } else {
+                        Text(device.reachability == .online ? "Reachable" : ReachabilityBadge.label(for: device.reachability))
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(device.reachability == .online ? .secondary : StationhousePalette.statusColor(for: device.reachability))
                     }
                 }
-                .frame(maxWidth: .infinity, minHeight: 112, maxHeight: .infinity, alignment: .topLeading)
+                .frame(maxWidth: .infinity, minHeight: 222, maxHeight: .infinity, alignment: .topLeading)
             }
         }
         .buttonStyle(.plain)
@@ -308,39 +370,26 @@ struct DeviceCardView: View {
         .accessibilityLabel("\(device.name), \(ReachabilityBadge.label(for: device.reachability))")
     }
 
-    private func metricChip(label: String, value: String) -> some View {
-        VStack(alignment: .leading, spacing: 1) {
-            Text(label)
-                .font(.system(size: 9, weight: .bold, design: .rounded))
-                .foregroundStyle(.tertiary)
-            Text(value)
-                .font(.system(size: 11, weight: .semibold, design: .rounded))
-                .monospacedDigit()
-                .foregroundStyle(.primary)
+    private var topBadgeText: String {
+        if let hw = device.hardware {
+            if hw.contains("Direct") { return "Direct" }
+            if hw.contains("Relay") { return "Relay" }
+            if hw.contains("Bonjour") { return "Home LAN" }
         }
+        if device.reachability == .sleeping { return "Sleeping" }
+        if device.reachability == .offline { return "Offline" }
+        return device.siteID == "site-local" ? "Home LAN" : "Online"
     }
 
-    private func symbolName(for kind: DeviceKind) -> String {
-        switch kind {
-        case .computer: "desktopcomputer"
-        case .server: "server.rack"
-        case .singleBoardComputer: "memorychip"
-        case .phone: "iphone"
-        case .tablet: "ipad"
-        case .nas: "externaldrive.connected.to.line.below"
-        case .router: "wifi.router"
-        case .hub: "point.3.connected.trianglepath.dotted"
-        case .accessPoint: "wifi"
-        case .bluetoothController: "dot.radiowaves.left.and.right"
-        case .appleTV: "appletv"
-        case .homePod: "homepodmini"
-        case .smartSpeaker: "hifispeaker"
-        case .mediaPlayer: "play.tv"
-        case .smartHome: "house"
-        case .light: "lightbulb.fill"
-        case .sensor: "sensor.fill"
-        case .appliance: "refrigerator"
-        case .unknown: "questionmark.circle"
+    private func metricInline(_ label: String, _ value: String) -> some View {
+        HStack(spacing: 3) {
+            Text(label)
+                .font(.system(size: 10, weight: .medium))
+                .foregroundStyle(.tertiary)
+            Text(value)
+                .font(.system(size: 11, weight: .bold, design: .rounded))
+                .monospacedDigit()
+                .foregroundStyle(.primary)
         }
     }
 }
@@ -389,13 +438,9 @@ public struct GatewayDetailSheet: View {
                 ScrollView {
                     VStack(spacing: 10) {
                         ForEach(children) { child in
-                            GlassCard(cornerRadius: 12, padding: 12) {
-                                HStack(spacing: 10) {
-                                    StatusDot(
-                                        color: StationhousePalette.statusColor(for: child.reachability),
-                                        size: 8,
-                                        glow: child.reachability == .online
-                                    )
+                            GlassCard(cornerRadius: 14, padding: 12) {
+                                HStack(spacing: 12) {
+                                    DeviceArtworkView(kind: child.kind, name: child.name, isOnline: child.reachability == .online, size: 40)
                                     VStack(alignment: .leading, spacing: 2) {
                                         Text(child.name)
                                             .font(.system(size: 13, weight: .semibold, design: .rounded))
@@ -423,6 +468,6 @@ public struct GatewayDetailSheet: View {
             }
         }
         .padding(20)
-        .frame(minWidth: 420, idealWidth: 480, minHeight: 340, idealHeight: 400)
+        .frame(minWidth: 440, idealWidth: 500, minHeight: 360, idealHeight: 420)
     }
 }

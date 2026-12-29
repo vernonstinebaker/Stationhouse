@@ -45,32 +45,44 @@ public struct LocalTailscaleCLIProvider: TailscaleStatusProviding, Sendable {
 }
 #endif
 
-/// Snapshot produced by one read-only live probe cycle.
+/// Snapshot produced by one deep, read-only live probe cycle.
 public struct LiveProbeResult: Sendable {
     public var tailscaleState: TailscalePollState?
     public var aiStatuses: [LocalAIStatus]
     public var telemetryByDeviceID: [String: StatV2Snapshot]
+    public var arpEntries: [ARPEntry]
+    public var bonjourRecords: [MDNSServiceRecord]
+    public var latencyMSByDeviceID: [String: Double]
     public var capturedAt: Date
 
     public init(
         tailscaleState: TailscalePollState? = nil,
         aiStatuses: [LocalAIStatus] = [],
         telemetryByDeviceID: [String: StatV2Snapshot] = [:],
+        arpEntries: [ARPEntry] = [],
+        bonjourRecords: [MDNSServiceRecord] = [],
+        latencyMSByDeviceID: [String: Double] = [:],
         capturedAt: Date = Date()
     ) {
         self.tailscaleState = tailscaleState
         self.aiStatuses = aiStatuses
         self.telemetryByDeviceID = telemetryByDeviceID
+        self.arpEntries = arpEntries
+        self.bonjourRecords = bonjourRecords
+        self.latencyMSByDeviceID = latencyMSByDeviceID
         self.capturedAt = capturedAt
     }
 }
 
-/// Coordinates live read-only probes across existing system sources:
+/// Deep multi-source read-only prober combining:
 /// - `tailscale status --json` (read-only CLI, macOS)
+/// - Kernel ARP neighbor table via `sysctl(NET_RT_DUMP)` (reused from `ARPListing`)
+/// - Bonjour / mDNS browsing via `NWBrowser` (reused from `BonjourScanner`)
+/// - Non-privileged TCP RTT latency (`ms`)
 /// - Local AI metadata endpoints (`GET /v1/models`, `/api/tags`, `/api/ps`, `/props`, `/health`)
 /// - Optional existing `GET /stat?v=2` telemetry endpoints
 ///
-/// Does not require any new node-agent on devices.
+/// Zero new node-agents installed on devices.
 public actor LiveDataProvider {
     private let http: any HTTPFetching
     private let tailscaleService: TailscaleService?
@@ -114,13 +126,17 @@ public actor LiveDataProvider {
         telemetryURLs: [String: URL] = [:],
         at now: Date = Date()
     ) async -> LiveProbeResult {
-        var tsState: TailscalePollState? = nil
-        if let tailscaleService {
-            tsState = await tailscaleService.poll(at: now)
-        }
+        async let tsTask: TailscalePollState? = {
+            if let tailscaleService { return await tailscaleService.poll(at: now) }
+            return nil
+        }()
+        async let aiTask = aiProbe.probeAll(aiEndpoints, now: now)
+        async let bonjourTask = DeepLANProbe.browseBonjour(timeoutSeconds: 1.4)
+        let arpEntries = DeepLANProbe.readARPTable()
 
-        let probedAI = await aiProbe.probeAll(aiEndpoints, now: now)
-        // Keep healthy/degraded local AI backends; always keep LLMServerPlus visible even if down
+        let tsState = await tsTask
+        let probedAI = await aiTask
+        let bonjourRecords = await bonjourTask
         let aiStatuses = probedAI.filter { $0.health != .unreachable || $0.endpointID == "local-mlx" }
 
         var telemetry: [String: StatV2Snapshot] = [:]
@@ -136,10 +152,25 @@ public actor LiveDataProvider {
             }
         }
 
+        // Measure fast non-privileged TCP RTT for up to 12 discovered LAN hosts (port 80/443/22)
+        var latencies: [String: Double] = [:]
+        for entry in arpEntries.prefix(10) {
+            if let rtt = await DeepLANProbe.measureTCPLatencyMS(host: entry.ipAddress, port: 80, timeoutSeconds: 0.25) {
+                latencies["arp-\(entry.macAddress)"] = rtt
+            } else if let rtt = await DeepLANProbe.measureTCPLatencyMS(host: entry.ipAddress, port: 443, timeoutSeconds: 0.25) {
+                latencies["arp-\(entry.macAddress)"] = rtt
+            } else if let rtt = await DeepLANProbe.measureTCPLatencyMS(host: entry.ipAddress, port: 22, timeoutSeconds: 0.25) {
+                latencies["arp-\(entry.macAddress)"] = rtt
+            }
+        }
+
         return LiveProbeResult(
             tailscaleState: tsState,
             aiStatuses: aiStatuses,
             telemetryByDeviceID: telemetry,
+            arpEntries: arpEntries,
+            bonjourRecords: bonjourRecords,
+            latencyMSByDeviceID: latencies,
             capturedAt: now
         )
     }

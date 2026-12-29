@@ -41,13 +41,86 @@ public enum StationhousePalette {
     }
 }
 
+/// Atmospheric dusk mountain twilight canvas (matches the TailDeck glass aesthetic
+/// without bundling any external copyrighted wallpaper images).
+public struct DuskAtmosphereBackground: View {
+    @Environment(\.colorScheme) private var colorScheme
+
+    public init() {}
+
+    public var body: some View {
+        ZStack {
+            if colorScheme == .dark {
+                LinearGradient(
+                    colors: [
+                        Color(red: 0.16, green: 0.13, blue: 0.24), // deep twilight plum
+                        Color(red: 0.28, green: 0.19, blue: 0.28), // dusty violet
+                        Color(red: 0.44, green: 0.28, blue: 0.30), // warm dusk rose
+                        Color(red: 0.22, green: 0.15, blue: 0.25)  // evening floor
+                    ],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                )
+                // Warm horizon glow behind right ridge
+                RadialGradient(
+                    colors: [
+                        Color(red: 0.90, green: 0.62, blue: 0.42).opacity(0.32),
+                        Color(red: 0.68, green: 0.38, blue: 0.48).opacity(0.14),
+                        .clear
+                    ],
+                    center: UnitPoint(x: 0.68, y: 0.72),
+                    startRadius: 20,
+                    endRadius: 560
+                )
+                // Layered translucent mountain silhouettes
+                Canvas { ctx, size in
+                    let w = size.width
+                    let h = size.height
+
+                    var backRidge = Path()
+                    backRidge.move(to: CGPoint(x: 0, y: h * 0.78))
+                    backRidge.addCurve(to: CGPoint(x: w * 0.34, y: h * 0.66), control1: CGPoint(x: w * 0.14, y: h * 0.74), control2: CGPoint(x: w * 0.22, y: h * 0.62))
+                    backRidge.addCurve(to: CGPoint(x: w * 0.72, y: h * 0.72), control1: CGPoint(x: w * 0.48, y: h * 0.72), control2: CGPoint(x: w * 0.58, y: h * 0.66))
+                    backRidge.addCurve(to: CGPoint(x: w, y: h * 0.60), control1: CGPoint(x: w * 0.84, y: h * 0.76), control2: CGPoint(x: w * 0.92, y: h * 0.64))
+                    backRidge.addLine(to: CGPoint(x: w, y: h))
+                    backRidge.addLine(to: CGPoint(x: 0, y: h))
+                    backRidge.closeSubpath()
+                    ctx.fill(backRidge, with: .color(Color(red: 0.14, green: 0.10, blue: 0.19).opacity(0.42)))
+
+                    var frontRidge = Path()
+                    frontRidge.move(to: CGPoint(x: 0, y: h * 0.86))
+                    frontRidge.addCurve(to: CGPoint(x: w * 0.42, y: h * 0.80), control1: CGPoint(x: w * 0.18, y: h * 0.78), control2: CGPoint(x: w * 0.30, y: h * 0.84))
+                    frontRidge.addCurve(to: CGPoint(x: w * 0.82, y: h * 0.76), control1: CGPoint(x: w * 0.56, y: h * 0.74), control2: CGPoint(x: w * 0.68, y: h * 0.82))
+                    frontRidge.addLine(to: CGPoint(x: w, y: h * 0.79))
+                    frontRidge.addLine(to: CGPoint(x: w, y: h))
+                    frontRidge.addLine(to: CGPoint(x: 0, y: h))
+                    frontRidge.closeSubpath()
+                    ctx.fill(frontRidge, with: .color(Color(red: 0.10, green: 0.08, blue: 0.15).opacity(0.56)))
+                }
+            } else {
+                LinearGradient(
+                    colors: [
+                        Color(red: 0.94, green: 0.95, blue: 0.97),
+                        Color(red: 0.90, green: 0.93, blue: 0.96),
+                        Color(red: 0.96, green: 0.94, blue: 0.93)
+                    ],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                )
+            }
+        }
+        .ignoresSafeArea()
+    }
+}
+
 /// Layered translucent glass card with dual-hairline borders (matches DESIGN.md & llmchat-mac-settings-ui).
 public struct GlassCard<Content: View>: View {
     public let cornerRadius: CGFloat
     public let padding: CGFloat
+    @Environment(\.colorScheme) private var colorScheme
     @ViewBuilder public let content: () -> Content
 
-    public init(cornerRadius: CGFloat = 16, padding: CGFloat = 16, @ViewBuilder content: @escaping () -> Content) {
+    public init(cornerRadius: CGFloat = 18, padding: CGFloat = 16, @ViewBuilder content: @escaping () -> Content) {
         self.cornerRadius = cornerRadius
         self.padding = padding
         self.content = content
@@ -58,17 +131,22 @@ public struct GlassCard<Content: View>: View {
             .padding(padding)
             .background {
                 RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                    .fill(.thinMaterial)
-                    .shadow(color: .black.opacity(0.06), radius: 10, x: 0, y: 4)
+                    .fill(colorScheme == .dark
+                          ? AnyShapeStyle(Color(red: 0.16, green: 0.12, blue: 0.20).opacity(0.56))
+                          : AnyShapeStyle(Color.white.opacity(0.72)))
+                    .shadow(color: .black.opacity(colorScheme == .dark ? 0.24 : 0.07), radius: 14, x: 0, y: 6)
             }
             .overlay {
                 RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                    .strokeBorder(Color.primary.opacity(0.08), lineWidth: 1)
+                    .strokeBorder(
+                        colorScheme == .dark ? Color.white.opacity(0.18) : Color.white.opacity(0.85),
+                        lineWidth: 1
+                    )
             }
             .overlay {
                 RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
                     .inset(by: 0.75)
-                    .strokeBorder(Color.white.opacity(0.16), lineWidth: 0.5)
+                    .strokeBorder(Color.black.opacity(colorScheme == .dark ? 0.16 : 0.06), lineWidth: 0.5)
             }
     }
 }
