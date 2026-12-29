@@ -4,6 +4,7 @@ import StationhouseKit
 
 public enum StationhouseTab: String, CaseIterable, Identifiable, Sendable {
     case devices
+    case tree
     case agents
     case activity
     case localAI
@@ -14,6 +15,7 @@ public enum StationhouseTab: String, CaseIterable, Identifiable, Sendable {
     public var title: String {
         switch self {
         case .devices: "Devices"
+        case .tree: "Tree"
         case .agents: "Agents"
         case .activity: "Activity"
         case .localAI: "Local AI"
@@ -24,6 +26,7 @@ public enum StationhouseTab: String, CaseIterable, Identifiable, Sendable {
     public var symbolName: String {
         switch self {
         case .devices: "square.grid.2x2"
+        case .tree: "list.bullet.indent"
         case .agents: "point.3.connected.trianglepath.dotted"
         case .activity: "waveform.path.ecg"
         case .localAI: "cpu"
@@ -96,6 +99,11 @@ public final class StationhouseViewModel {
     public var trafficSeriesByPeer: [String: [TrafficSample]] = [:]
     public var telemetryByDevice: [String: StatV2Snapshot]
     public var latencyMSByDevice: [String: Double] = [:]
+    public var ipAddressesByDeviceID: [String: [String]] = [:]
+    public var mdnsServicesByDeviceID: [String: [String]] = [:]
+    public var scannedPortsByDeviceID: [String: [ScannedPort]] = [:]
+    public var scanningDeviceIDs: Set<String> = []
+    public var showOfflineTailscalePeers: Bool = false
     public var arpEntryCount: Int = 0
     public var bonjourRecordCount: Int = 0
     public var localAIStatuses: [LocalAIStatus]
@@ -103,6 +111,7 @@ public final class StationhouseViewModel {
     public var controlAuditLog: [ControlAuditEntry] = []
 
     public var selectedGateway: DeviceNode? = nil
+    public var selectedDeviceDetail: DeviceNode? = nil
     public var siteEditorDraft: SiteEditorDraft? = nil
     public var categoryEditorDraft: CategoryEditorDraft? = nil
 
@@ -151,6 +160,36 @@ public final class StationhouseViewModel {
             self.trafficSeriesByPeer = byPeer
             self.telemetryByDevice = DemoFixtureData.telemetryByDevice()
             self.localAIStatuses = DemoFixtureData.localAIStatuses()
+            self.ipAddressesByDeviceID = [
+                "dev-desk-mini": ["192.0.2.10", "198.51.100.10"],
+                "dev-spark": ["192.0.2.12", "198.51.100.12"],
+                "dev-nas": ["192.0.2.20"],
+                "dev-router": ["192.0.2.1"],
+                "dev-ap": ["192.0.2.21"],
+                "gw-hallway": ["192.0.2.42"],
+                "dev-atv": ["192.0.2.60"],
+                "dev-homepod": ["192.0.2.61"],
+                "vps-edge": ["198.51.100.20"]
+            ]
+            self.mdnsServicesByDeviceID = [
+                "dev-desk-mini": ["_airplay._tcp", "_raop._tcp"],
+                "dev-nas": ["_smb._tcp"],
+                "dev-atv": ["_airplay._tcp"],
+                "dev-homepod": ["_airplay._tcp", "_raop._tcp"],
+                "gw-hallway": ["_miio._udp", "_hap._tcp"]
+            ]
+            self.scannedPortsByDeviceID = [
+                "dev-desk-mini": [
+                    ScannedPort(port: 5280, serviceName: "Telemetry Agent"),
+                    ScannedPort(port: 5801, serviceName: "LLMServerPlus"),
+                    ScannedPort(port: 8889, serviceName: "TensorFold")
+                ],
+                "dev-spark": [
+                    ScannedPort(port: 22, serviceName: "SSH"),
+                    ScannedPort(port: 5280, serviceName: "Telemetry Agent"),
+                    ScannedPort(port: 8888, serviceName: "TensorFold / vLLM")
+                ]
+            ]
             self.activityEvents = DemoFixtureData.activityEvents()
             self.selectedSiteID = "site-primary"
         } else {
@@ -222,6 +261,30 @@ public final class StationhouseViewModel {
 
     public func children(of gateway: DeviceNode) -> [DeviceNode] {
         DeviceTree(nodes: devices.filter { $0.siteID == gateway.siteID }).children(of: gateway.id)
+    }
+
+    public func aiStatuses(for device: DeviceNode) -> [LocalAIStatus] {
+        localAIStatuses.filter { status in
+            if let hostID = status.hostDeviceID {
+                return hostID == device.id
+            }
+            if isDemoMode {
+                if device.id == "dev-desk-mini" && status.endpointID == "mlx-local" { return true }
+                if device.id == "dev-spark" && status.endpointID == "spark-vllm" { return true }
+            }
+            return false
+        }
+    }
+
+    public func scanPorts(for device: DeviceNode) async {
+        guard !scanningDeviceIDs.contains(device.id) else { return }
+        guard let hostIP = ipAddressesByDeviceID[device.id]?.first(where: { !$0.contains(":") && $0 != "127.0.0.1" }) else {
+            return
+        }
+        scanningDeviceIDs.insert(device.id)
+        defer { scanningDeviceIDs.remove(device.id) }
+        let ports = await DeepLANProbe.scanPorts(host: hostIP)
+        scannedPortsByDeviceID[device.id] = ports
     }
 
     public func siteName(for siteID: String) -> String {
@@ -354,10 +417,22 @@ public final class StationhouseViewModel {
         }
 
         // 2. Live kernel ARP / neighbor table hosts (wired & Wi-Fi LAN)
+        let routerVendors: Set<String> = Set(result.arpEntries.compactMap { entry -> String? in
+            guard entry.ipAddress.hasSuffix(".1"), !DeepLANProbe.isVirtualBridgeIP(entry.ipAddress) else { return nil }
+            let v = DeepLANProbe.vendorHint(forMAC: entry.macAddress)
+            return (v == nil || v == "Private Wi-Fi") ? nil : v
+        })
+
         for entry in result.arpEntries {
-            let vendor = DeepLANProbe.vendorHint(forMAC: entry.macAddress)
+            let rawVendor = DeepLANProbe.vendorHint(forMAC: entry.macAddress)
             let isGatewayIP = entry.ipAddress.hasSuffix(".1")
+            let isBridge = DeepLANProbe.isVirtualBridgeIP(entry.ipAddress) && DeepLANProbe.isLocallyAdministeredMAC(entry.macAddress)
+            let isPrivateMAC = (rawVendor == "Private Wi-Fi")
+            let shortOctet = (entry.ipAddress.split(separator: ".").last).map(String.init) ?? "LAN"
+
+            let vendor: String? = isBridge ? nil : rawVendor
             let inferredKind: DeviceKind = {
+                if isBridge { return .hub }
                 if let v = vendor?.lowercased() {
                     if v.contains("xiaomi") || v.contains("imilab") || v.contains("lumi") || v.contains("aqara") || v.contains("mijia") {
                         return .bluetoothController
@@ -374,16 +449,43 @@ public final class StationhouseViewModel {
                     if v.contains("synology") || v.contains("qnap") || v.contains("terramaster") {
                         return .nas
                     }
-                    if v.contains("ubiquiti") || v.contains("asus") || v.contains("tp-link") || v.contains("netgear") || v.contains("cisco") {
+                    if v.contains("ubiquiti") || v.contains("tp-link") || v.contains("netgear") || v.contains("cisco") {
                         return isGatewayIP ? .router : .accessPoint
+                    }
+                    if v.contains("asus") {
+                        return isGatewayIP ? .router : .unknown
                     }
                     if v.contains("sonos") { return .smartSpeaker }
                     if v.contains("apple") { return .computer }
                 }
                 return isGatewayIP ? .router : .unknown
             }()
-            let shortOctet = (entry.ipAddress.split(separator: ".").last).map(String.init) ?? "LAN"
-            let displayName = entry.hostname ?? vendor.map { "\($0) (.\(shortOctet))" } ?? "LAN Host .\(shortOctet)"
+
+            let displayName: String = {
+                if let host = entry.hostname, !host.isEmpty { return host }
+                if isBridge { return "Virtual Bridge (.\(shortOctet))" }
+                if isPrivateMAC { return isGatewayIP ? "Virtual Gateway (.\(shortOctet))" : "Private Wi-Fi (.\(shortOctet))" }
+                if let v = vendor {
+                    if isGatewayIP && (inferredKind == .router) {
+                        return "\(v) Router (.\(shortOctet))"
+                    }
+                    if !isGatewayIP && inferredKind == .accessPoint && routerVendors.contains(v) {
+                        return "\(v) Mesh / AP (.\(shortOctet))"
+                    }
+                    if v.lowercased().contains("asus") && !isGatewayIP {
+                        return "ASUS Device (.\(shortOctet))"
+                    }
+                    return "\(v) (.\(shortOctet))"
+                }
+                return "LAN Host .\(shortOctet)"
+            }()
+
+            let hardwareLabel: String = {
+                if isBridge { return "\(entry.ipAddress) · Local VM Bridge" }
+                if isPrivateMAC { return "\(entry.ipAddress) · Randomized MAC" }
+                return [entry.ipAddress, vendor].compactMap { $0 }.joined(separator: " · ")
+            }()
+
             observations.append(DiscoveryObservation(
                 stableID: "arp-\(entry.macAddress)",
                 siteID: "site-local",
@@ -391,7 +493,7 @@ public final class StationhouseViewModel {
                 hostnames: entry.hostname.map { [$0] } ?? [],
                 ipAddresses: [entry.ipAddress],
                 macAddresses: [entry.macAddress],
-                hardware: [entry.ipAddress, vendor].compactMap { $0 }.joined(separator: " · "),
+                hardware: hardwareLabel,
                 vendor: vendor,
                 kind: inferredKind,
                 reachability: .online,
@@ -482,13 +584,16 @@ public final class StationhouseViewModel {
         }
 
         // Cross-protocol deduplication via Union-Find
-        let merged = DeviceDeduplicator.merge(observations: observations, classifier: classifier)
+        let mergeResult = DeviceDeduplicator.mergeWithMetadata(observations: observations, classifier: classifier)
+        let merged = mergeResult.nodes
         for node in merged {
             activityLog.record(device: node, at: sampleTime)
         }
 
         if !merged.isEmpty {
             devices = merged
+            ipAddressesByDeviceID = mergeResult.ipAddressesByDeviceID
+            mdnsServicesByDeviceID = mergeResult.mdnsServicesByDeviceID
             if selectedSiteID != nil, scopedDevices.isEmpty {
                 selectedSiteID = nil
             }

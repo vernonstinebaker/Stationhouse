@@ -30,8 +30,10 @@ public struct LocalAIProbe: Sendable {
             return await probeOllama(endpoint: endpoint, now: now)
         case .vLLM:
             return await probeVLLM(endpoint: endpoint, now: now)
-        case .openAICompatibleMLX:
-            return await probeOpenAIMLX(endpoint: endpoint, now: now)
+        case .openAICompatibleMLX, .tensorFold:
+            return await probeOpenAICompatible(endpoint: endpoint, now: now)
+        case .healthJSON:
+            return await probeHealthJSON(endpoint: endpoint, now: now)
         }
     }
 
@@ -58,6 +60,7 @@ public struct LocalAIProbe: Sendable {
                 health: health,
                 loadedModels: models,
                 availableModelCount: models.isEmpty ? nil : models.count,
+                hostDeviceID: endpoint.hostDeviceID,
                 checkedAt: now
             )
         } catch {
@@ -69,7 +72,7 @@ public struct LocalAIProbe: Sendable {
         do {
             let tagsResp = try await get(endpoint.baseURL, path: "/api/tags")
             guard tagsResp.statusCode == 200 else {
-                return LocalAIStatus(endpointID: endpoint.id, name: endpoint.name, kind: endpoint.kind, health: .degraded, checkedAt: now)
+                return LocalAIStatus(endpointID: endpoint.id, name: endpoint.name, kind: endpoint.kind, health: .degraded, hostDeviceID: endpoint.hostDeviceID, checkedAt: now)
             }
             let availableCount = parseOllamaTagsCount(tagsResp.body)
             var loaded: [LocalAIModelInfo] = []
@@ -83,6 +86,7 @@ public struct LocalAIProbe: Sendable {
                 health: .healthy,
                 loadedModels: loaded,
                 availableModelCount: availableCount,
+                hostDeviceID: endpoint.hostDeviceID,
                 checkedAt: now
             )
         } catch {
@@ -95,8 +99,13 @@ public struct LocalAIProbe: Sendable {
             let healthResp = try await get(endpoint.baseURL, path: "/health")
             let health: LocalAIHealth = healthResp.statusCode == 200 ? .healthy : .degraded
             var models: [LocalAIModelInfo] = []
-            if let modelsResp = try? await get(endpoint.baseURL, path: "/v1/models"), modelsResp.statusCode == 200 {
-                models = parseOpenAIModels(modelsResp.body)
+            var authRequired = false
+            if let modelsResp = try? await get(endpoint.baseURL, path: "/v1/models") {
+                if modelsResp.statusCode == 200 {
+                    models = parseOpenAIModels(modelsResp.body)
+                } else if modelsResp.statusCode == 401 || modelsResp.statusCode == 403 {
+                    authRequired = true
+                }
             }
             return LocalAIStatus(
                 endpointID: endpoint.id,
@@ -105,6 +114,8 @@ public struct LocalAIProbe: Sendable {
                 health: health,
                 loadedModels: models,
                 availableModelCount: models.isEmpty ? nil : models.count,
+                hostDeviceID: endpoint.hostDeviceID,
+                authRequired: authRequired,
                 checkedAt: now
             )
         } catch {
@@ -112,20 +123,131 @@ public struct LocalAIProbe: Sendable {
         }
     }
 
-    private func probeOpenAIMLX(endpoint: LocalAIEndpoint, now: Date) async -> LocalAIStatus {
+    private func probeOpenAICompatible(endpoint: LocalAIEndpoint, now: Date) async -> LocalAIStatus {
         do {
             let modelsResp = try await get(endpoint.baseURL, path: "/v1/models")
-            guard modelsResp.statusCode == 200 else {
-                return LocalAIStatus(endpointID: endpoint.id, name: endpoint.name, kind: endpoint.kind, health: .degraded, checkedAt: now)
+            if modelsResp.statusCode == 200 {
+                let models = parseOpenAIModels(modelsResp.body)
+                if !models.isEmpty {
+                    return LocalAIStatus(
+                        endpointID: endpoint.id,
+                        name: endpoint.name,
+                        kind: endpoint.kind,
+                        health: .healthy,
+                        loadedModels: models,
+                        availableModelCount: models.count,
+                        hostDeviceID: endpoint.hostDeviceID,
+                        checkedAt: now
+                    )
+                }
+                // Check /health fallback in case 200 body wasn't an OpenAI model list
+                if let healthResp = try? await get(endpoint.baseURL, path: "/health"),
+                   healthResp.statusCode == 200 {
+                    let healthModels = parseHealthModels(healthResp.body)
+                    return LocalAIStatus(
+                        endpointID: endpoint.id,
+                        name: endpoint.name,
+                        kind: endpoint.kind,
+                        health: .healthy,
+                        loadedModels: healthModels,
+                        availableModelCount: healthModels.isEmpty ? 0 : healthModels.count,
+                        hostDeviceID: endpoint.hostDeviceID,
+                        checkedAt: now
+                    )
+                }
+                return LocalAIStatus(
+                    endpointID: endpoint.id,
+                    name: endpoint.name,
+                    kind: endpoint.kind,
+                    health: .healthy,
+                    loadedModels: [],
+                    availableModelCount: 0,
+                    hostDeviceID: endpoint.hostDeviceID,
+                    checkedAt: now
+                )
             }
-            let models = parseOpenAIModels(modelsResp.body)
+
+            if modelsResp.statusCode == 401 || modelsResp.statusCode == 403 {
+                if let healthResp = try? await get(endpoint.baseURL, path: "/health"),
+                   healthResp.statusCode == 200 {
+                    let healthModels = parseHealthModels(healthResp.body)
+                    return LocalAIStatus(
+                        endpointID: endpoint.id,
+                        name: endpoint.name,
+                        kind: endpoint.kind,
+                        health: .healthy,
+                        loadedModels: healthModels,
+                        availableModelCount: healthModels.isEmpty ? nil : healthModels.count,
+                        hostDeviceID: endpoint.hostDeviceID,
+                        authRequired: true,
+                        checkedAt: now
+                    )
+                }
+                return LocalAIStatus(
+                    endpointID: endpoint.id,
+                    name: endpoint.name,
+                    kind: endpoint.kind,
+                    health: .degraded,
+                    loadedModels: [],
+                    availableModelCount: nil,
+                    hostDeviceID: endpoint.hostDeviceID,
+                    authRequired: true,
+                    checkedAt: now
+                )
+            }
+
+            // 404 or non-200 on /v1/models: fall back to /health JSON (e.g., decision model servers)
+            if let healthResp = try? await get(endpoint.baseURL, path: "/health"),
+               healthResp.statusCode == 200 {
+                let healthModels = parseHealthModels(healthResp.body)
+                return LocalAIStatus(
+                    endpointID: endpoint.id,
+                    name: endpoint.name,
+                    kind: endpoint.kind,
+                    health: .healthy,
+                    loadedModels: healthModels,
+                    availableModelCount: healthModels.isEmpty ? nil : healthModels.count,
+                    hostDeviceID: endpoint.hostDeviceID,
+                    checkedAt: now
+                )
+            }
+
             return LocalAIStatus(
                 endpointID: endpoint.id,
                 name: endpoint.name,
                 kind: endpoint.kind,
-                health: .healthy,
+                health: .degraded,
+                hostDeviceID: endpoint.hostDeviceID,
+                checkedAt: now
+            )
+        } catch {
+            return unreachableStatus(for: endpoint, now: now)
+        }
+    }
+
+    private func probeHealthJSON(endpoint: LocalAIEndpoint, now: Date) async -> LocalAIStatus {
+        do {
+            let healthResp = try await get(endpoint.baseURL, path: "/health")
+            guard healthResp.statusCode == 200 else {
+                return LocalAIStatus(
+                    endpointID: endpoint.id,
+                    name: endpoint.name,
+                    kind: endpoint.kind,
+                    health: .degraded,
+                    hostDeviceID: endpoint.hostDeviceID,
+                    checkedAt: now
+                )
+            }
+            let models = parseHealthModels(healthResp.body)
+            let ok = parseHealthOK(healthResp.body) ?? true
+            return LocalAIStatus(
+                endpointID: endpoint.id,
+                name: endpoint.name,
+                kind: endpoint.kind,
+                health: ok ? .healthy : .degraded,
                 loadedModels: models,
-                availableModelCount: models.count,
+                availableModelCount: models.isEmpty ? nil : models.count,
+                hostDeviceID: endpoint.hostDeviceID,
                 checkedAt: now
             )
         } catch {
@@ -141,6 +263,7 @@ public struct LocalAIProbe: Sendable {
             health: .unreachable,
             loadedModels: [],
             availableModelCount: nil,
+            hostDeviceID: endpoint.hostDeviceID,
             checkedAt: now
         )
     }
@@ -183,10 +306,42 @@ public struct LocalAIProbe: Sendable {
             struct Entry: Decodable {
                 let id: String
                 let max_model_len: Int?
+                let context_length: Int?
             }
             let data: [Entry]?
         }
         guard let entries = (try? JSONDecoder().decode(Models.self, from: data))?.data else { return [] }
-        return entries.map { LocalAIModelInfo(id: $0.id, contextLength: $0.max_model_len) }
+        return entries.map { LocalAIModelInfo(id: $0.id, contextLength: $0.max_model_len ?? $0.context_length) }
+    }
+
+    private func parseHealthModels(_ data: Data) -> [LocalAIModelInfo] {
+        struct HealthBody: Decodable {
+            let model: String?
+            let models: [String]?
+        }
+        guard let parsed = try? JSONDecoder().decode(HealthBody.self, from: data) else { return [] }
+        if let single = parsed.model?.trimmingCharacters(in: .whitespacesAndNewlines), !single.isEmpty {
+            return [LocalAIModelInfo(id: single)]
+        }
+        if let list = parsed.models {
+            return list.compactMap {
+                let trimmed = $0.trimmingCharacters(in: .whitespacesAndNewlines)
+                return trimmed.isEmpty ? nil : LocalAIModelInfo(id: trimmed)
+            }
+        }
+        return []
+    }
+
+    private func parseHealthOK(_ data: Data) -> Bool? {
+        struct StatusBody: Decodable {
+            let ok: Bool?
+            let status: String?
+        }
+        guard let parsed = try? JSONDecoder().decode(StatusBody.self, from: data) else { return nil }
+        if let ok = parsed.ok { return ok }
+        if let s = parsed.status?.lowercased() {
+            return s == "ok" || s == "healthy" || s == "ready"
+        }
+        return nil
     }
 }

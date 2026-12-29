@@ -154,6 +154,9 @@ public struct LocalAIView: View {
                                                 .foregroundStyle(.secondary)
                                         }
                                         Spacer()
+                                        if status.authRequired {
+                                            TagBadge("Auth Required", tint: .orange)
+                                        }
                                         StatusPill(
                                             status.health.rawValue.capitalized,
                                             color: StationhousePalette.aiHealthColor(for: status.health)
@@ -181,9 +184,13 @@ public struct LocalAIView: View {
                                     }
 
                                     if status.loadedModels.isEmpty {
-                                        Text(status.health == .unreachable ? "Endpoint unreachable — no metadata available (--)." : "No models currently loaded.")
+                                        Text(
+                                            status.authRequired
+                                                ? "Healthy — API key required to list models."
+                                                : (status.health == .unreachable ? "Endpoint unreachable — no metadata available (--)." : "No models currently loaded.")
+                                        )
                                             .font(.caption)
-                                            .foregroundStyle(.secondary)
+                                            .foregroundStyle(status.authRequired ? Color.orange : Color.secondary)
                                     } else {
                                         VStack(spacing: 6) {
                                             ForEach(status.loadedModels) { model in
@@ -219,6 +226,8 @@ public struct LocalAIView: View {
         case .ollama: "Ollama"
         case .vLLM: "vLLM"
         case .openAICompatibleMLX: "OpenAI-Compatible MLX"
+        case .tensorFold: "TensorFold"
+        case .healthJSON: "Inference / Decision Server"
         }
     }
 }

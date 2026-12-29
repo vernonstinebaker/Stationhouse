@@ -89,6 +89,23 @@ public struct DevicesView: View {
                                         ) {
                                             if viewModel.children(of: device).count > 0 || device.kind == .bluetoothController {
                                                 viewModel.selectedGateway = device
+                                            } else {
+                                                viewModel.selectedDeviceDetail = device
+                                            }
+                                        }
+                                        .contextMenu {
+                                            Button {
+                                                viewModel.selectedDeviceDetail = device
+                                            } label: {
+                                                Label("Inspect Device", systemImage: "info.circle")
+                                            }
+                                            if viewModel.ipAddressesByDeviceID[device.id]?.contains(where: { !$0.contains(":") && $0 != "127.0.0.1" }) == true {
+                                                Button {
+                                                    viewModel.selectedDeviceDetail = device
+                                                    Task { await viewModel.scanPorts(for: device) }
+                                                } label: {
+                                                    Label("Scan Ports", systemImage: "dot.scope")
+                                                }
                                             }
                                         }
                                     }
@@ -115,6 +132,13 @@ public struct DevicesView: View {
                 onClose: { viewModel.selectedGateway = nil }
             )
         }
+        .sheet(item: $viewModel.selectedDeviceDetail) { device in
+            DeviceInspectorSheet(
+                device: device,
+                viewModel: viewModel,
+                onClose: { viewModel.selectedDeviceDetail = nil }
+            )
+        }
     }
 
     private var rightInspectorColumn: some View {
@@ -123,7 +147,7 @@ public struct DevicesView: View {
                 // Tailscale live peers card
                 GlassCard(cornerRadius: 18, padding: 14) {
                     VStack(alignment: .leading, spacing: 12) {
-                        HStack {
+                        HStack(spacing: 6) {
                             Text("Tailscale")
                                 .font(.system(size: 15, weight: .semibold, design: .rounded))
                             Spacer()
@@ -134,57 +158,80 @@ public struct DevicesView: View {
                                 .foregroundStyle(.secondary)
                         }
 
+                        if !viewModel.tailscalePeers.isEmpty {
+                            HStack {
+                                Button {
+                                    viewModel.showOfflineTailscalePeers.toggle()
+                                } label: {
+                                    Text(viewModel.showOfflineTailscalePeers ? "Showing All" : "Online Only")
+                                        .font(.system(size: 10, weight: .semibold, design: .rounded))
+                                }
+                                .buttonStyle(.plain)
+                                .foregroundStyle(StationhousePalette.accentBright)
+                                Spacer()
+                                Text("Scroll for more")
+                                    .font(.system(size: 9))
+                                    .foregroundStyle(.tertiary)
+                            }
+                        }
+
                         if viewModel.tailscalePeers.isEmpty {
                             Text(viewModel.tailscaleStatusNote ?? "No Tailscale peers reported.")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         } else {
-                            let activePeers = viewModel.tailscalePeers
+                            let displayedPeers = viewModel.tailscalePeers
+                                .filter { viewModel.showOfflineTailscalePeers || $0.isOnline }
                                 .sorted { ($0.isOnline ? 0 : 1, $1.rxBytes + $1.txBytes) < ($1.isOnline ? 0 : 1, $0.rxBytes + $0.txBytes) }
-                                .prefix(5)
-                            ForEach(Array(activePeers)) { peer in
-                                VStack(alignment: .leading, spacing: 5) {
-                                    HStack(spacing: 6) {
-                                        StatusDot(
-                                            color: peer.isOnline ? StationhousePalette.statusColor(for: .online) : StationhousePalette.statusColor(for: .offline),
-                                            size: 6,
-                                            glow: peer.isOnline
-                                        )
-                                        Text(peer.hostName)
-                                            .font(.system(size: 12, weight: .semibold, design: .rounded))
-                                            .lineLimit(1)
-                                        Spacer()
-                                        Text(pathLabel(peer.path))
-                                            .font(.system(size: 10, weight: .medium))
-                                            .foregroundStyle(.secondary)
-                                    }
-                                    HStack {
-                                        VStack(alignment: .leading, spacing: 0) {
-                                            Text("Sent").font(.system(size: 9)).foregroundStyle(.tertiary)
-                                            Text(formatCompactBytes(peer.txBytes))
-                                                .font(.system(size: 11, weight: .bold, design: .rounded))
-                                                .monospacedDigit()
+                            ScrollView {
+                                VStack(spacing: 6) {
+                                    ForEach(displayedPeers) { peer in
+                                        VStack(alignment: .leading, spacing: 5) {
+                                            HStack(spacing: 6) {
+                                                StatusDot(
+                                                    color: peer.isOnline ? StationhousePalette.statusColor(for: .online) : StationhousePalette.statusColor(for: .offline),
+                                                    size: 6,
+                                                    glow: peer.isOnline
+                                                )
+                                                Text(peer.hostName)
+                                                    .font(.system(size: 12, weight: .semibold, design: .rounded))
+                                                    .lineLimit(1)
+                                                Spacer()
+                                                Text(pathLabel(peer.path))
+                                                    .font(.system(size: 10, weight: .medium))
+                                                    .foregroundStyle(.secondary)
+                                            }
+                                            HStack {
+                                                VStack(alignment: .leading, spacing: 0) {
+                                                    Text("Sent").font(.system(size: 9)).foregroundStyle(.tertiary)
+                                                    Text(formatCompactBytes(peer.txBytes))
+                                                        .font(.system(size: 11, weight: .bold, design: .rounded))
+                                                        .monospacedDigit()
+                                                }
+                                                Spacer()
+                                                VStack(alignment: .trailing, spacing: 0) {
+                                                    Text("Received").font(.system(size: 9)).foregroundStyle(.tertiary)
+                                                    Text(formatCompactBytes(peer.rxBytes))
+                                                        .font(.system(size: 11, weight: .bold, design: .rounded))
+                                                        .monospacedDigit()
+                                                }
+                                            }
+                                            if peer.isOnline,
+                                               let peerSamples = viewModel.trafficSeriesByPeer[peer.id],
+                                               peerSamples.count >= 2 {
+                                                SparklineView(
+                                                    values: peerSamples.map(\.rxBytesPerSecond),
+                                                    strokeColor: StationhousePalette.accentBright,
+                                                    height: 18
+                                                )
+                                            }
                                         }
-                                        Spacer()
-                                        VStack(alignment: .trailing, spacing: 0) {
-                                            Text("Received").font(.system(size: 9)).foregroundStyle(.tertiary)
-                                            Text(formatCompactBytes(peer.rxBytes))
-                                                .font(.system(size: 11, weight: .bold, design: .rounded))
-                                                .monospacedDigit()
-                                        }
-                                    }
-                                    if peer.isOnline,
-                                       let peerSamples = viewModel.trafficSeriesByPeer[peer.id],
-                                       peerSamples.count >= 2 {
-                                        SparklineView(
-                                            values: peerSamples.map(\.rxBytesPerSecond),
-                                            strokeColor: StationhousePalette.accentBright,
-                                            height: 18
-                                        )
+                                        .padding(.vertical, 3)
                                     }
                                 }
-                                .padding(.vertical, 3)
+                                .padding(.trailing, 4)
                             }
+                            .frame(minHeight: 160, maxHeight: 360)
                         }
 
                         if !viewModel.trafficSeries.isEmpty {
@@ -253,6 +300,10 @@ public struct DevicesView: View {
                                                 .font(.system(size: 9))
                                                 .foregroundStyle(.tertiary)
                                         }
+                                    } else if status.authRequired {
+                                        Text("API key required to list models")
+                                            .font(.system(size: 10))
+                                            .foregroundStyle(.orange)
                                     } else {
                                         Text(status.health == .unreachable ? "Unreachable (--)" : "No model loaded")
                                             .font(.system(size: 10))
@@ -510,5 +561,151 @@ public struct GatewayDetailSheet: View {
         }
         .padding(20)
         .frame(minWidth: 440, idealWidth: 500, minHeight: 360, idealHeight: 420)
+    }
+}
+
+public struct DeviceInspectorSheet: View {
+    public let device: DeviceNode
+    @Bindable var viewModel: StationhouseViewModel
+    public let onClose: () -> Void
+
+    public init(device: DeviceNode, viewModel: StationhouseViewModel, onClose: @escaping () -> Void) {
+        self.device = device
+        self.viewModel = viewModel
+        self.onClose = onClose
+    }
+
+    public var body: some View {
+        let ips = viewModel.ipAddressesByDeviceID[device.id] ?? []
+        let mdns = viewModel.mdnsServicesByDeviceID[device.id] ?? []
+        let aiList = viewModel.aiStatuses(for: device)
+        let ports = viewModel.scannedPortsByDeviceID[device.id]
+        let isScanning = viewModel.scanningDeviceIDs.contains(device.id)
+        let canScan = ips.contains(where: { !$0.contains(":") && $0 != "127.0.0.1" })
+
+        VStack(alignment: .leading, spacing: 16) {
+            HStack(spacing: 12) {
+                DeviceArtworkView(kind: device.kind, name: device.name, hardware: device.hardware, isOnline: device.reachability == .online, size: 52)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(device.name)
+                        .font(.system(size: 20, weight: .bold, design: .rounded))
+                    Text(device.hardware ?? device.kind.rawValue.capitalized)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+                Button("Done", action: onClose)
+                    .buttonStyle(.borderedProminent)
+                    .tint(StationhousePalette.accent)
+            }
+
+            Divider()
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    if !ips.isEmpty {
+                        VStack(alignment: .leading, spacing: 4) {
+                            SectionMicroLabel("IP Addresses", systemImage: "network")
+                            ForEach(ips, id: \.self) { ip in
+                                Text(ip).font(.system(size: 12, design: .monospaced))
+                            }
+                        }
+                    }
+
+                    if !aiList.isEmpty {
+                        VStack(alignment: .leading, spacing: 6) {
+                            SectionMicroLabel("LLM & AI Services", systemImage: "cpu")
+                            ForEach(aiList) { status in
+                                GlassCard(cornerRadius: 12, padding: 10) {
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        HStack {
+                                            Text(status.name)
+                                                .font(.system(size: 12, weight: .semibold, design: .rounded))
+                                            Spacer()
+                                            if status.authRequired {
+                                                TagBadge("Auth Required", tint: .orange)
+                                            }
+                                            StatusPill(status.health.rawValue.capitalized, color: StationhousePalette.aiHealthColor(for: status.health))
+                                        }
+                                        if status.loadedModels.isEmpty {
+                                            Text(status.authRequired ? "Online (API key required to list models)." : "No model names reported.")
+                                                .font(.caption2)
+                                                .foregroundStyle(.secondary)
+                                        } else {
+                                            ForEach(status.loadedModels) { m in
+                                                Text("• \(m.id)")
+                                                    .font(.system(size: 11, design: .monospaced))
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if !mdns.isEmpty {
+                        VStack(alignment: .leading, spacing: 6) {
+                            SectionMicroLabel("Advertised Services (Bonjour)", systemImage: "dot.radiowaves.left.and.right")
+                            HStack(spacing: 6) {
+                                ForEach(mdns, id: \.self) { svc in
+                                    TagBadge(svc.replacingOccurrences(of: "._tcp", with: "").replacingOccurrences(of: "._udp", with: ""), tint: StationhousePalette.accentBright)
+                                }
+                            }
+                        }
+                    }
+
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack {
+                            SectionMicroLabel("Open Ports (Lazy Scan)", systemImage: "dot.scope")
+                            Spacer()
+                            if canScan {
+                                Button {
+                                    Task { await viewModel.scanPorts(for: device) }
+                                } label: {
+                                    if isScanning {
+                                        ProgressView().controlSize(.small)
+                                    } else {
+                                        Label(ports == nil ? "Scan Ports" : "Rescan", systemImage: "dot.scope")
+                                    }
+                                }
+                                .buttonStyle(.bordered)
+                                .controlSize(.small)
+                                .disabled(isScanning)
+                            }
+                        }
+                        if let ports {
+                            if ports.isEmpty {
+                                Text("No common TCP ports responded.")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            } else {
+                                ForEach(ports) { sp in
+                                    HStack(spacing: 8) {
+                                        Text(":\(sp.port)")
+                                            .font(.system(size: 12, weight: .bold, design: .monospaced))
+                                            .foregroundStyle(StationhousePalette.accentBright)
+                                        Text(sp.serviceName)
+                                            .font(.system(size: 12, weight: .medium, design: .rounded))
+                                        if let banner = sp.banner, !banner.isEmpty {
+                                            Text("— \(banner)")
+                                                .font(.caption)
+                                                .foregroundStyle(.secondary)
+                                                .lineLimit(1)
+                                        }
+                                        Spacer()
+                                    }
+                                }
+                            }
+                        } else {
+                            Text(canScan ? "Click Scan Ports to probe common read-only TCP ports." : "No scannable IPv4 address available.")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                }
+            }
+        }
+        .padding(20)
+        .frame(minWidth: 460, idealWidth: 520, minHeight: 380, idealHeight: 460)
     }
 }

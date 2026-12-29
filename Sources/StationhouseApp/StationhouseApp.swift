@@ -40,12 +40,14 @@ struct StationhouseApp: App {
             CommandMenu("Navigate") {
                 Button("Devices") { viewModel.selectedTab = .devices }
                     .keyboardShortcut("1", modifiers: .command)
-                Button("Agents") { viewModel.selectedTab = .agents }
+                Button("Tree") { viewModel.selectedTab = .tree }
                     .keyboardShortcut("2", modifiers: .command)
-                Button("Activity") { viewModel.selectedTab = .activity }
+                Button("Agents") { viewModel.selectedTab = .agents }
                     .keyboardShortcut("3", modifiers: .command)
-                Button("Local AI") { viewModel.selectedTab = .localAI }
+                Button("Activity") { viewModel.selectedTab = .activity }
                     .keyboardShortcut("4", modifiers: .command)
+                Button("Local AI") { viewModel.selectedTab = .localAI }
+                    .keyboardShortcut("5", modifiers: .command)
                 Divider()
                 Button("Settings") { viewModel.selectedTab = .settings }
                     .keyboardShortcut(",", modifiers: .command)
@@ -92,6 +94,7 @@ enum SnapshotHarness {
 
         capture(name: "devices-dark", scheme: .dark) { $0.selectedTab = .devices; $0.selectedSiteID = "site-primary" }
         capture(name: "devices-light", scheme: .light) { $0.selectedTab = .devices; $0.selectedSiteID = "site-primary" }
+        capture(name: "tree-dark", scheme: .dark) { $0.selectedTab = .tree; $0.selectedSiteID = nil }
         capture(name: "devices-dormant-dark", scheme: .dark) { $0.selectedTab = .devices; $0.selectedSiteID = "site-apt-a" }
         capture(name: "agents-dark", scheme: .dark) { $0.selectedTab = .agents }
         capture(name: "local-ai-dark", scheme: .dark) { $0.selectedTab = .localAI }

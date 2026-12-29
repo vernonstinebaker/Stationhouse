@@ -76,7 +76,7 @@ Stationhouse launches in **Live · Read-Only** mode by default and does **not** 
 ## Honest Strengths & Current Limitations
 
 **Strengths:**
-- Fast, deterministic, Foundation-only core with **149 Swift Testing test functions** across `StationhouseKitTests` (133) and `StationhouseUITests` (16), including parameterized cases (**96.68% line coverage** on `StationhouseKit` via `llvm-cov`).
+- Fast, deterministic, Foundation-only core with **158 Swift Testing test functions** across `StationhouseKitTests` (140) and `StationhouseUITests` (18), including parameterized cases (**96.44% line coverage** on `StationhouseKit` via `llvm-cov`).
 - Cross-protocol deduplication (`DeviceDeduplicator`) merges devices seen across wired/Wi-Fi ARP, Bonjour/mDNS, Tailscale (`TailscaleIPs` + DNS), and Local AI without duplicating cards.
 - 31 specific hardware artwork profiles (`DeviceArtworkMatcher` + `DeviceArtworkView`).
 - Red-team hardened ([REDTEAM.md](REDTEAM.md)): bounded socket timeouts, strict ARP buffer bounds, bounded audit logs, and concurrent refresh guards.

@@ -169,7 +169,16 @@ public enum DeviceDeduplicator {
         observations: [DiscoveryObservation],
         classifier: DeviceClassifier = DeviceClassifier()
     ) -> [DeviceNode] {
-        guard !observations.isEmpty else { return [] }
+        mergeWithMetadata(observations: observations, classifier: classifier).nodes
+    }
+
+    /// Merges multi-protocol observations and also returns unioned IP addresses
+    /// and Bonjour/mDNS service types keyed by each merged device's stable ID.
+    public static func mergeWithMetadata(
+        observations: [DiscoveryObservation],
+        classifier: DeviceClassifier = DeviceClassifier()
+    ) -> (nodes: [DeviceNode], ipAddressesByDeviceID: [String: [String]], mdnsServicesByDeviceID: [String: [String]]) {
+        guard !observations.isEmpty else { return ([], [:], [:]) }
 
         var parent = Array(0..<observations.count)
         func find(_ i: Int) -> Int {
@@ -216,13 +225,31 @@ public enum DeviceDeduplicator {
         }
 
         var mergedNodes: [DeviceNode] = []
+        var ipMap: [String: [String]] = [:]
+        var mdnsMap: [String: [String]] = [:]
         mergedNodes.reserveCapacity(groups.count)
         for root in groups.keys.sorted() {
             guard let group = groups[root], !group.isEmpty else { continue }
-            mergedNodes.append(mergeGroup(group, classifier: classifier))
+            let node = mergeGroup(group, classifier: classifier)
+            mergedNodes.append(node)
+            var ips: [String] = []
+            var seenIPs: Set<String> = []
+            var services: Set<String> = []
+            for obs in group {
+                for rawIP in obs.ipAddresses {
+                    let clean = canonicalIP(rawIP) ?? rawIP
+                    if !clean.isEmpty, seenIPs.insert(clean).inserted {
+                        ips.append(clean)
+                    }
+                }
+                services.formUnion(obs.mdnsServices)
+            }
+            if !ips.isEmpty { ipMap[node.id] = ips }
+            if !services.isEmpty { mdnsMap[node.id] = services.sorted() }
         }
 
-        return mergedNodes.sorted { ($0.effectiveCategory, $0.name) < ($1.effectiveCategory, $1.name) }
+        let sorted = mergedNodes.sorted { ($0.effectiveCategory, $0.name) < ($1.effectiveCategory, $1.name) }
+        return (sorted, ipMap, mdnsMap)
     }
 
     private static func mergeGroup(_ group: [DiscoveryObservation], classifier: DeviceClassifier) -> DeviceNode {
@@ -248,7 +275,7 @@ public enum DeviceDeduplicator {
             services.formUnion(obs.mdnsServices)
             if !sources.contains(obs.source) { sources.append(obs.source) }
             if os == nil, let o = obs.operatingSystem, !o.isEmpty { os = o }
-            if vendor == nil, let v = obs.vendor, !v.isEmpty, v != "Private MAC" { vendor = v }
+            if vendor == nil, let v = obs.vendor, !v.isEmpty, v != "Private MAC", v != "Private Wi-Fi" { vendor = v }
             if parentID == nil, let p = obs.parentID { parentID = p }
             if obs.isTrackWhenOffline { isTrackWhenOffline = true }
             if obs.control.isEnabled || !obs.control.supportedActions.isEmpty {

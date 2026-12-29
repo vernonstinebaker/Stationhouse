@@ -110,6 +110,24 @@ public actor LiveDataProvider {
                 kind: .openAICompatibleMLX
             ),
             LocalAIEndpoint(
+                id: "local-tensorfold-8889",
+                name: "TensorFold (Local :8889)",
+                baseURL: URL(string: "http://127.0.0.1:8889")!,
+                kind: .tensorFold
+            ),
+            LocalAIEndpoint(
+                id: "local-tensorfold-8888",
+                name: "TensorFold / vLLM (Local :8888)",
+                baseURL: URL(string: "http://127.0.0.1:8888")!,
+                kind: .tensorFold
+            ),
+            LocalAIEndpoint(
+                id: "local-decision-5812",
+                name: "Decision Model (Local :5812)",
+                baseURL: URL(string: "http://127.0.0.1:5812")!,
+                kind: .healthJSON
+            ),
+            LocalAIEndpoint(
                 id: "local-ollama",
                 name: "Ollama (Local)",
                 baseURL: URL(string: "http://127.0.0.1:11434")!,
@@ -124,6 +142,15 @@ public actor LiveDataProvider {
         ]
     }
 
+    private static let peerAIProbeSpecs: [(port: UInt16, suffix: String, label: String, kind: LocalAIBackendKind)] = [
+        (5801, "mlx", "LLMServerPlus", .openAICompatibleMLX),
+        (8888, "tf-8888", "TensorFold / vLLM", .tensorFold),
+        (8889, "tf-8889", "TensorFold", .tensorFold),
+        (5812, "decision", "Decision Model", .healthJSON),
+        (11434, "ollama", "Ollama", .ollama),
+        (8080, "llamacpp", "llama.cpp", .llamaCpp)
+    ]
+
     public func probe(
         aiEndpoints: [LocalAIEndpoint] = LiveDataProvider.defaultLocalAIEndpoints,
         telemetryURLs: [String: URL] = [:],
@@ -133,16 +160,105 @@ public actor LiveDataProvider {
             if let tailscaleService { return await tailscaleService.poll(at: now) }
             return nil
         }()
-        async let aiTask = aiProbe.probeAll(aiEndpoints, now: now)
         async let bonjourTask = DeepLANProbe.browseBonjour(timeoutSeconds: 1.4)
         async let miioTask = DeepLANProbe.discoverMiIODevices(timeoutSeconds: 0.8)
         var arpEntries = DeepLANProbe.readARPTable()
 
         let tsState = await tsTask
-        let probedAI = await aiTask
+
+        // Build local + dynamic Tailscale peer AI endpoints (read-only metadata GET only)
+        var taggedLocalEndpoints = aiEndpoints
+        var selfDeviceID: String? = nil
+        var candidatePeerEndpoints: [LocalAIEndpoint] = []
+        var telemetryTargets = telemetryURLs
+
+        if case .available(let status) = tsState {
+            selfDeviceID = "ts-\(status.selfPeer.id)"
+            for idx in taggedLocalEndpoints.indices where taggedLocalEndpoints[idx].hostDeviceID == nil {
+                taggedLocalEndpoints[idx].hostDeviceID = selfDeviceID
+            }
+            if telemetryTargets[selfDeviceID!] == nil,
+               let selfURL = URL(string: "http://127.0.0.1:5280/stat?v=2") {
+                telemetryTargets[selfDeviceID!] = selfURL
+            }
+
+            for peer in status.peers where peer.isOnline {
+                let os = peer.os.lowercased()
+                guard os.contains("mac") || os.contains("linux") || os.contains("darwin") else { continue }
+                guard let ipv4 = peer.tailscaleIPs.first(where: { !$0.contains(":") && !$0.isEmpty }) else { continue }
+                let hostID = "ts-\(peer.id)"
+                if telemetryTargets[hostID] == nil,
+                   let url = URL(string: "http://\(ipv4):5280/stat?v=2") {
+                    telemetryTargets[hostID] = url
+                }
+                for spec in Self.peerAIProbeSpecs {
+                    guard let url = URL(string: "http://\(ipv4):\(spec.port)") else { continue }
+                    candidatePeerEndpoints.append(LocalAIEndpoint(
+                        id: "peer-\(peer.id)-\(spec.suffix)",
+                        name: "\(spec.label) (\(peer.hostName))",
+                        baseURL: url,
+                        kind: spec.kind,
+                        hostDeviceID: hostID
+                    ))
+                }
+            }
+        } else if telemetryTargets["local-self"] == nil,
+                  let selfURL = URL(string: "http://127.0.0.1:5280/stat?v=2") {
+            telemetryTargets["local-self"] = selfURL
+        }
+
+        let fastAIProbe = LocalAIProbe(http: http, timeoutSeconds: 0.9)
+        async let localAITask: [LocalAIStatus] = withTaskGroup(of: LocalAIStatus.self) { group in
+            for ep in taggedLocalEndpoints {
+                group.addTask { await fastAIProbe.probe(endpoint: ep, now: now) }
+            }
+            var out: [LocalAIStatus] = []
+            for await item in group { out.append(item) }
+            return out
+        }
+        async let peerAITask: [LocalAIStatus] = withTaskGroup(of: LocalAIStatus.self) { group in
+            for ep in candidatePeerEndpoints {
+                group.addTask { await fastAIProbe.probe(endpoint: ep, now: now) }
+            }
+            var out: [LocalAIStatus] = []
+            for await item in group {
+                if item.health != .unreachable { out.append(item) }
+            }
+            return out
+        }
+        async let telemetryTask: [String: StatV2Snapshot] = {
+            let parser = StatV2Parser()
+            let fetcher = http
+            return await withTaskGroup(of: (String, StatV2Snapshot?).self) { group in
+                for (deviceID, url) in telemetryTargets {
+                    group.addTask {
+                        var request = URLRequest(url: url, timeoutInterval: 0.8)
+                        request.httpMethod = "GET"
+                        if let response = try? await fetcher.fetch(request),
+                           response.statusCode == 200,
+                           let line = String(data: response.body, encoding: .utf8),
+                           let parsed = try? parser.parse(line, sampledAt: now) {
+                            return (deviceID, parsed)
+                        }
+                        return (deviceID, nil)
+                    }
+                }
+                var out: [String: StatV2Snapshot] = [:]
+                for await (id, snap) in group {
+                    if let snap { out[id] = snap }
+                }
+                return out
+            }
+        }()
+
+        let localAIResults = await localAITask
+        let peerAIResults = await peerAITask
+        let telemetry = await telemetryTask
         let bonjourRecords = await bonjourTask
         let miioDevices = await miioTask
-        let aiStatuses = probedAI.filter { $0.health != .unreachable || $0.endpointID == "local-mlx" }
+
+        let aiStatuses = (localAIResults.filter { $0.health != .unreachable || $0.endpointID == "local-mlx" } + peerAIResults)
+            .sorted { ($0.health == .healthy ? 0 : 1, $0.name) < ($1.health == .healthy ? 0 : 1, $1.name) }
 
         // Best-effort reverse DNS on up to 16 ARP entries for cross-protocol dedup
         for i in arpEntries.indices.prefix(16) {
@@ -151,20 +267,7 @@ public actor LiveDataProvider {
             }
         }
 
-        var telemetry: [String: StatV2Snapshot] = [:]
-        let parser = StatV2Parser()
-        for (deviceID, url) in telemetryURLs {
-            var request = URLRequest(url: url, timeoutInterval: 2.5)
-            request.httpMethod = "GET"
-            if let response = try? await http.fetch(request),
-               response.statusCode == 200,
-               let line = String(data: response.body, encoding: .utf8),
-               let parsed = try? parser.parse(line, sampledAt: now) {
-                telemetry[deviceID] = parsed
-            }
-        }
-
-        // Measure fast non-privileged TCP RTT for up to 12 discovered LAN hosts (port 80/443/22)
+        // Measure fast non-privileged TCP RTT for up to 10 discovered LAN hosts (port 80/443/22)
         var latencies: [String: Double] = [:]
         for entry in arpEntries.prefix(10) {
             if let rtt = await DeepLANProbe.measureTCPLatencyMS(host: entry.ipAddress, port: 80, timeoutSeconds: 0.25) {

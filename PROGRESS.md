@@ -72,3 +72,17 @@
 - Verified live `store.json` (`63` devices): `0` ARP hosts misclassified as `hub` (down from `31`), `network` reduced `31 → 8` (genuine routers/APs), `3` Xiaomi/IoT devices recognized under `home`, `3` SBCs recognized (including OrangePi/Xunlong). MiIO broadcast returned `0` responses on this run (noted in `NEEDS_HUMAN.md`).
 - Deployed signed `Stationhouse.app` cleanly via `tar` (preserving `.framework` symlinks) to both Macs (`LOCAL CODESIGN OK` PID `70813`, secondary Mac `MBA CODESIGN OK` PID `77171`).
 - Recaptured all 14 screenshots in `docs/screenshots/` and visually verified Light/Dark Devices, Local AI, Agents, and Activity.
+
+## 2026-12-29 — Network labels, scrollable Tailscale list, Topology Tree, lazy port scanner & multi-node AI
+- Added `ScannedPort` & `PortCatalog` (`Sources/StationhouseKit/ScannedPort.swift`) covering common homelab, network, telemetry (`:5280`), LLMServerPlus (`:5801`), Decision Model (`:5812`), TensorFold (`:8888`/`:8889`), Ollama (`:11434`), llama.cpp (`:8080`), and MiIO (`:54321`) ports.
+- Extended `LocalAIBackendKind` with `.tensorFold` and `.healthJSON`, added backwards-compatible `hostDeviceID` and `authRequired` fields, and enhanced `LocalAIProbe` (strictly `GET`-only) to handle `401/403` + `200 /health` (auth-protected TensorFold/OpenAI servers) and `404` + `/health` JSON `model` field (decision servers).
+- Added `DeviceDeduplicator.mergeWithMetadata` returning unioned IP addresses and Bonjour services per merged device.
+- Upgraded `DeepLANProbe`: `"Private Wi-Fi"` & `isVirtualBridgeIP` / `isLocallyAdministeredMAC` helpers, read-only `scanPorts(host:ports:)` with `fetchHTTPBanner(host:port:)` (`<title>` / `Server:` header).
+- Upgraded `LiveDataProvider`: probes local + online macOS/Linux Tailscale peers concurrently (`GET`-only) for AI services (`:5801`, `:8888`, `:8889`, `:5812`, `:11434`, `:8080`) and `GET /stat?v=2` (`:5280`).
+- Improved ARP naming in `StationhouseViewModel` (`Virtual Bridge`, `Private Wi-Fi`, `<Vendor> Router (.1)`, `<Vendor> Mesh / AP`, `ASUS Device`).
+- Added `TopologyTreeView` (`.tree` tab, `⌘2`) with multi-root site/device disclosure tree, AI services & served models, Bonjour services, sub-devices, open ports, inline `Scan`/`Rescan`, and `Expand All`/`Collapse All`.
+- Fixed `DevicesView` Tailscale inspector to remove `.prefix(5)`, add `Online Only` / `Showing All` toggle, and wrap peers in a dedicated scrollable list; added `DeviceInspectorSheet` & card context menu `Scan Ports`; added `Auth Required` badge in `LocalAIView` and `Local models` card.
+- Verified: `swift test --enable-code-coverage` green — **158 tests passing** (`140` in `StationhouseKitTests` + `18` in `StationhouseUITests`), 0 warnings, **96.44% line coverage** on `StationhouseKit` (`2354/2441` lines).
+- Verified live `store.json` (`62` devices): `TP-Link Router (.1)` + 5× `TP-Link Mesh / AP`, 2× `Virtual Bridge`, `ASUS Device (.28)`, and 11× `Private Wi-Fi` (randomized MAC).
+- Rebuilt Xcode 27 JSON project, signed macOS bundle (`LOCAL CODESIGN OK` PID `83321`, secondary Mac `MBA CODESIGN OK` PID `78567`), and `IOS BUILD SUCCEEDED`.
+- Recaptured 15 screenshots (including new `tree-dark.png`) and visually inspected `tree-dark.png`, `devices-dark.png`, and `devices-light.png`.

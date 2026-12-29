@@ -122,7 +122,7 @@ struct StationhouseUIViewModelTests {
         ("00:11:32:12:34:56", "Synology"),
         ("6C:3B:6B:12:34:56", "Routerboard.com"),
         ("A4:83:E7:AA:BB:CC", "Apple"),
-        ("02:11:22:33:44:55", "Private MAC"),
+        ("02:11:22:33:44:55", "Private Wi-Fi"),
         ("00:AA:BB:CC:DD:EE", nil as String?)
     ])
     func deepLANProbeVendorHint(mac: String, expected: String?) {
@@ -226,5 +226,27 @@ struct StationhouseUIViewModelTests {
             reachability: .online
         )
         #expect(DeviceArtworkMatcher.profile(for: router) == .wifiRouter)
+    }
+
+    @Test func treeTabAndDemoMetadataAndAIStatusesWork() {
+        #expect(StationhouseTab.allCases.contains(.tree))
+        let vm = StationhouseViewModel(loadDemoFixtures: true)
+        #expect(!(vm.ipAddressesByDeviceID["dev-desk-mini"]?.isEmpty ?? true))
+        #expect(!(vm.mdnsServicesByDeviceID["dev-desk-mini"]?.isEmpty ?? true))
+        #expect(!(vm.scannedPortsByDeviceID["dev-desk-mini"]?.isEmpty ?? true))
+        if let mini = vm.devices.first(where: { $0.id == "dev-desk-mini" }) {
+            #expect(!vm.aiStatuses(for: mini).isEmpty)
+        }
+        #expect(vm.showOfflineTailscalePeers == false)
+        vm.showOfflineTailscalePeers = true
+        #expect(vm.showOfflineTailscalePeers == true)
+    }
+
+    @Test func virtualBridgeAndLocallyAdministeredMACHelpers() {
+        #expect(DeepLANProbe.isLocallyAdministeredMAC("d2:11:e5:d1:f7:65") == true)
+        #expect(DeepLANProbe.isLocallyAdministeredMAC("9c:47:82:44:bb:35") == false)
+        #expect(DeepLANProbe.isVirtualBridgeIP("192.168.64.1") == true)
+        #expect(DeepLANProbe.isVirtualBridgeIP("192.168.139.3") == true)
+        #expect(DeepLANProbe.isVirtualBridgeIP("192.0.2.10") == false)
     }
 }

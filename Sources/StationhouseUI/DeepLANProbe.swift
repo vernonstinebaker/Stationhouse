@@ -226,9 +226,25 @@ public enum DeepLANProbe {
         ]
         if let direct = known[prefix] { return direct }
         if prefix.count >= 2, let firstByte = UInt8(prefix.prefix(2), radix: 16), (firstByte & 0x02) != 0 {
-            return "Private MAC"
+            return "Private Wi-Fi"
         }
         return nil
+    }
+
+    /// Returns true if the MAC address has the IEEE locally administered bit set
+    /// (used by randomized Wi-Fi client MACs and virtual container/VM bridges).
+    public static func isLocallyAdministeredMAC(_ mac: String) -> Bool {
+        let hex = mac.replacingOccurrences(of: ":", with: "")
+            .replacingOccurrences(of: "-", with: "")
+            .uppercased()
+        guard hex.count >= 2, let firstByte = UInt8(hex.prefix(2), radix: 16) else { return false }
+        return (firstByte & 0x02) != 0
+    }
+
+    /// Returns true for common local VM/container bridge subnets (OrbStack, Docker,
+    /// macOS Virtualization.framework / vmnet).
+    public static func isVirtualBridgeIP(_ ip: String) -> Bool {
+        ip.hasPrefix("192.168.64.") || ip.hasPrefix("192.168.139.") || ip.hasPrefix("192.168.97.")
     }
 
     /// Infers a coarse `DeviceKind` from Bonjour service types and the cleaned
@@ -396,6 +412,84 @@ public enum DeepLANProbe {
         #else
         return []
         #endif
+    }
+
+    /// Lazy, read-only TCP port scan over `ports` using bounded concurrent
+    /// connection probes. For open HTTP ports, attempts a fast `GET /` banner
+    /// read (extracting `<title>` or `Server:` header).
+    public static func scanPorts(
+        host: String,
+        ports: [UInt16] = PortCatalog.defaultPorts,
+        timeoutSeconds: Double = 0.35
+    ) async -> [ScannedPort] {
+        guard !host.isEmpty else { return [] }
+        let openPorts: [UInt16] = await withTaskGroup(of: UInt16?.self) { group in
+            for port in ports {
+                group.addTask {
+                    if await measureTCPLatencyMS(host: host, port: port, timeoutSeconds: timeoutSeconds) != nil {
+                        return port
+                    }
+                    return nil
+                }
+            }
+            var found: [UInt16] = []
+            for await maybePort in group {
+                if let p = maybePort { found.append(p) }
+            }
+            return found.sorted()
+        }
+
+        var results: [ScannedPort] = []
+        results.reserveCapacity(openPorts.count)
+        for port in openPorts {
+            var banner: String? = nil
+            if PortCatalog.httpPorts.contains(port) {
+                banner = await fetchHTTPBanner(host: host, port: port, timeoutSeconds: 0.6)
+            }
+            results.append(ScannedPort(
+                port: port,
+                serviceName: PortCatalog.serviceName(for: port),
+                banner: banner
+            ))
+        }
+        return results
+    }
+
+    /// Best-effort read-only HTTP banner check (`GET /`) extracting `<title>` or
+    /// the `Server:` header without following writes or sending payloads.
+    public static func fetchHTTPBanner(host: String, port: UInt16, timeoutSeconds: Double = 0.6) async -> String? {
+        guard let url = URL(string: "http://\(host):\(port)/") else { return nil }
+        var req = URLRequest(url: url, timeoutInterval: timeoutSeconds)
+        req.httpMethod = "GET"
+        let config = URLSessionConfiguration.ephemeral
+        config.timeoutIntervalForRequest = timeoutSeconds
+        config.timeoutIntervalForResource = timeoutSeconds
+        let session = URLSession(configuration: config)
+        defer { session.invalidateAndCancel() }
+        guard let (data, response) = try? await session.data(for: req) else { return nil }
+        let prefixData = data.prefix(4096)
+        let body = String(decoding: prefixData, as: UTF8.self)
+        if let title = extractHTMLTitle(from: body) {
+            return title
+        }
+        if let http = response as? HTTPURLResponse,
+           let server = http.value(forHTTPHeaderField: "Server")?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !server.isEmpty {
+            return server
+        }
+        return nil
+    }
+
+    private static func extractHTMLTitle(from html: String) -> String? {
+        let lower = html.lowercased()
+        guard let startRange = lower.range(of: "<title>"),
+              let endRange = lower.range(of: "</title>", range: startRange.upperBound..<lower.endIndex) else {
+            return nil
+        }
+        let raw = html[startRange.upperBound..<endRange.lowerBound]
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !raw.isEmpty, raw.lowercased() != "opening..." else { return nil }
+        return String(raw.prefix(64))
     }
 
     /// Non-privileged TCP RTT probe (milliseconds) for measuring real host latency

@@ -182,7 +182,7 @@ public struct DashboardRootView: View {
             HStack(spacing: 12) {
                 // View switcher pill group (always visible so navigation back is 1 click)
                 HStack(spacing: 2) {
-                    ForEach([StationhouseTab.devices, .agents, .activity, .localAI]) { tab in
+                    ForEach([StationhouseTab.devices, .tree, .agents, .activity, .localAI]) { tab in
                         let selected = viewModel.selectedTab == tab
                         Button {
                             withAnimation(.snappy(duration: 0.18)) {
@@ -297,6 +297,14 @@ public struct DashboardRootView: View {
             .tag(StationhouseTab.devices)
 
             NavigationStack {
+                TopologyTreeView(viewModel: viewModel)
+                    .navigationTitle("Tree")
+                    .toolbar { compactSiteMenu }
+            }
+            .tabItem { Label("Tree", systemImage: "list.bullet.indent") }
+            .tag(StationhouseTab.tree)
+
+            NavigationStack {
                 AgentsView(viewModel: viewModel)
                     .navigationTitle("Agents")
             }
@@ -363,6 +371,8 @@ public struct DashboardRootView: View {
         switch viewModel.selectedTab {
         case .devices:
             DevicesView(viewModel: viewModel)
+        case .tree:
+            TopologyTreeView(viewModel: viewModel)
         case .agents:
             AgentsView(viewModel: viewModel)
         case .activity:
