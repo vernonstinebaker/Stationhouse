@@ -59,6 +59,17 @@ public struct Site: Identifiable, Codable, Sendable, Equatable, Hashable {
 
     /// True when the UI should present last-known data instead of an error.
     public var showsLastKnownData: Bool { connectivity != .online }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.id = try c.decode(String.self, forKey: .id)
+        self.name = try c.decode(String.self, forKey: .name)
+        self.kind = try c.decode(SiteKind.self, forKey: .kind)
+        self.connectivity = try c.decodeIfPresent(SiteConnectivity.self, forKey: .connectivity) ?? .offline
+        self.lastSeen = try c.decodeIfPresent(Date.self, forKey: .lastSeen)
+        self.collectorEndpoint = try c.decodeIfPresent(URL.self, forKey: .collectorEndpoint)
+        self.sortOrder = try c.decodeIfPresent(Int.self, forKey: .sortOrder) ?? 0
+    }
 }
 
 /// Pure state transitions for site reachability, so multi-site behaviour is

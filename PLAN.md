@@ -9,12 +9,12 @@ as done.
 | Field | Value |
 |---|---|
 | Status | `phase_complete` |
-| Current phase | Phase 0 — Foundation & Domain Kit: **Complete** |
-| Next step | Phase 1, step 1.1 (persistent store model and Codable round-trip tests) |
-| Last verified commit | The initial commit `chore: initialize Stationhouse foundation and TDD plan` (see `git log -1`; a commit cannot record its own hash) |
+| Current phase | Phase 1 — Persistence, Category Rules & Fixture Golden Tests: **Complete** |
+| Next step | Phase 2, step 2.1 (stat v2 parser and golden fixture tests) |
+| Last verified commit | Phase 1 commit (see `git log -1`) |
 | Build/Test gate | `swift test` (from the repository root); also `swift build` |
-| Last verification | 2026-12-29: `swift build` and `swift test` green on macOS 27 / Swift 6.4 — 25 tests in 5 suites passed |
-| Files currently dirty | None expected after the initial commit |
+| Last verification | 2026-12-29: `swift build` and `swift test` green — 33 tests in 6 suites passed; rule-priority mutation caught |
+| Files currently dirty | None expected after Phase 1 commit |
 | Blockers | None |
 
 **Status values:** `not_started` · `in_progress` · `blocked` · `phase_complete` · `done`.
@@ -108,14 +108,14 @@ Verification: `swift build && swift test` green (25 tests).
 **Objective.** Persist sites, devices, categories and overrides locally, and make classification rules data-driven and golden-tested.
 
 **TDD tests to write first (Red).**
-- [ ] 1.1 `store_round_trips_sites_devices_classifier` — encode/decode a `StationhouseStore` snapshot with ISO-8601 dates.
-- [ ] 1.2 `store_writes_atomically_and_loads_missing_file_as_empty`.
-- [ ] 1.3 `store_tolerates_unknown_future_fields_without_data_loss`.
-- [ ] 1.4 `rules_load_from_golden_fixture` — `Fixtures/classification_rules_golden.json`.
-- [ ] 1.5 `rules_priority_order_is_deterministic`.
-- [ ] 1.6 `manual_override_survives_store_reload_and_rediscovery`.
-- [ ] 1.7 `category_crud_persists_custom_categories_and_order`.
-- [ ] 1.8 `snapshot_golden_fixture_matches_encoded_output` — `Fixtures/store_snapshot_golden.json`.
+- [x] 1.1 `store_round_trips_sites_devices_classifier` — encode/decode a `StationhouseStore` snapshot with ISO-8601 dates.
+- [x] 1.2 `store_writes_atomically_and_loads_missing_file_as_empty`.
+- [x] 1.3 `store_tolerates_unknown_future_fields_without_data_loss`.
+- [x] 1.4 `rules_load_from_golden_fixture` — `Fixtures/classification_rules_golden.json`.
+- [x] 1.5 `rules_priority_order_is_deterministic`.
+- [x] 1.6 `manual_override_survives_store_reload_and_rediscovery`.
+- [x] 1.7 `category_crud_persists_custom_categories_and_order`.
+- [x] 1.8 `snapshot_golden_fixture_matches_encoded_output` — `Fixtures/store_snapshot_golden.json`.
 
 **Implementation deliverables (Green).** `StationhouseStore` (versioned Codable document), `StoreFile` atomic JSON read/write behind a protocol with an in-memory fake, `ClassificationRule` list replacing hardcoded tables in `DeviceClassifier` (keep behaviour), category ordering/rename persistence, synthetic fixtures in `Fixtures/`.
 
@@ -293,3 +293,11 @@ Focused run example: `swift test --filter DeviceClassifierTests`.
 - Created the repository skeleton with fleet conventions absorbed from TelemetryDashboard and `../AGENTS.md`: MIT license, Swift 6 package, Swift Testing, Status Ledger / Resume-here style plan, Local.xcconfig signing rule.
 - Added `StationhouseKit` domain models and unit tests for multi-site dormant/offline handling, classification with custom categories and manual overrides, gateway drill-down, offline-tracked appliances, and read-only control defaults.
 - `swift build` and `swift test` green (25 tests in 5 suites). Next: Phase 1, step 1.1.
+
+### 2026-12-29 — Phase 1 persistence, category rules, golden fixtures
+
+- Added `ClassificationRule`, `StationhouseStore`, and `StoreFile` (`StorePersisting`, `DiskStoreFile`, `InMemoryStoreFile`).
+- Updated `DeviceClassifier` to evaluate priority-ordered `ClassificationRule` values and support `reorderCategories(ids:)`.
+- Added resilient `Site.init(from:)` defaulting optional fields like `sortOrder` for forward/backward compatibility.
+- Added synthetic golden fixtures `Fixtures/classification_rules_golden.json` and `Fixtures/store_snapshot_golden.json`.
+- `swift test` green (33 tests in 6 suites); mutation check on rule priority sort caught. Next: Phase 2, step 2.1.

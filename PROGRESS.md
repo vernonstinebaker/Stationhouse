@@ -1,0 +1,15 @@
+# Stationhouse — Progress Log
+
+## 2026-12-29 — Preflight
+- Verified clean Phase 0 baseline: `677475b` (`main...origin/main`), `swift test` green (25 tests in 5 suites, 0.001 s).
+- Toolchain: Xcode 27.3 (Build 27C47), Swift 6.4, `xcprojformatter` and `xcodeproj` present in `/Applications/Xcode.app/Contents/Developer/usr/bin/`.
+- CLIs: `gt` (`/opt/homebrew/bin/gt`), `gh` (`/opt/homebrew/bin/gh`), `swiftpm2xcproj` (`/Users/vds/.local/bin/swiftpm2xcproj`).
+- Disk: `/Volumes/EnvoyUltra` 1.0 TiB free, `/System/Volumes/Data` 432 GiB free.
+- Simulators (iOS 27.3): `iPhone 18 Pro Max`, `iPhone 18 Pro`, `iPhone 17`, `iPad Pro 13-inch (M5)`, `iPad Pro 11-inch (M5)`, etc.
+- Loaded skills: `swiftui-specialist`, `swiftui-whats-new-27`, `llmchat-mac-settings-ui`, `modernize-tests`, `device-interaction`.
+- Next: Phase 1 (persistence, data-driven classification rules, golden fixtures).
+
+## 2026-12-29 — Phase 1 complete
+- Added `ClassificationRule`, `StationhouseStore`, `StoreFile` (`DiskStoreFile`, `InMemoryStoreFile`), category reordering, and resilient `Site` decoding.
+- Added synthetic golden fixtures in `Fixtures/`.
+- Verified: 33 tests in 6 suites passing; rule-priority mutation caught.

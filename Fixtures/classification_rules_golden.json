@@ -1,0 +1,80 @@
+[
+  {
+    "id": "kind-computer",
+    "priority": 100,
+    "categoryID": "computers",
+    "deviceKinds": ["computer", "server", "singleBoardComputer", "phone", "tablet", "nas"]
+  },
+  {
+    "id": "kind-network",
+    "priority": 100,
+    "categoryID": "network",
+    "deviceKinds": ["router", "hub", "accessPoint"]
+  },
+  {
+    "id": "kind-media",
+    "priority": 100,
+    "categoryID": "media",
+    "deviceKinds": ["appleTV", "homePod", "smartSpeaker", "mediaPlayer"]
+  },
+  {
+    "id": "kind-home",
+    "priority": 100,
+    "categoryID": "home",
+    "deviceKinds": ["bluetoothController", "smartHome", "light", "sensor", "appliance"]
+  },
+  {
+    "id": "mdns-media",
+    "priority": 200,
+    "categoryID": "media",
+    "mdnsServices": ["_airplay._tcp", "_raop._tcp", "_googlecast._tcp", "_spotify-connect._tcp"]
+  },
+  {
+    "id": "mdns-home",
+    "priority": 210,
+    "categoryID": "home",
+    "mdnsServices": ["_hap._tcp", "_matter._tcp", "_miio._udp"]
+  },
+  {
+    "id": "mdns-network",
+    "priority": 220,
+    "categoryID": "network",
+    "mdnsServices": ["_printer._tcp", "_ipp._tcp", "_pdl-datastream._tcp"]
+  },
+  {
+    "id": "os-computer",
+    "priority": 300,
+    "categoryID": "computers",
+    "osSubstrings": ["macos", "ios", "ipados", "linux", "windows", "ubuntu", "debian"]
+  },
+  {
+    "id": "os-network",
+    "priority": 310,
+    "categoryID": "network",
+    "osSubstrings": ["router", "openwrt"]
+  },
+  {
+    "id": "vendor-home",
+    "priority": 400,
+    "categoryID": "home",
+    "vendorSubstrings": ["xiaomi", "aqara"]
+  },
+  {
+    "id": "vendor-nas",
+    "priority": 410,
+    "categoryID": "computers",
+    "vendorSubstrings": ["terramaster", "synology", "qnap"]
+  },
+  {
+    "id": "source-computer",
+    "priority": 500,
+    "categoryID": "computers",
+    "probeSources": ["telemetry", "localai"]
+  },
+  {
+    "id": "source-network",
+    "priority": 510,
+    "categoryID": "network",
+    "probeSources": ["router", "unifi"]
+  }
+]
