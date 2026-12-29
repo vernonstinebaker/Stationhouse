@@ -1,0 +1,32 @@
+.build/
+build/
+DerivedData/
+xcuserdata/
+*.xcuserstate
+.DS_Store
+*.swiftpm/
+
+# Local signing (symlink to the shared machine-wide file); never commit
+Local.xcconfig
+Config/Local.xcconfig
+*.local.xcconfig
+
+# Secrets and local environment
+.env
+.env.*
+
+# Local runtime state, databases and logs
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+*.db
+*.db-shm
+*.db-wal
+state/
+*.log
+
+# No leftover backups
+*.bak
+*.bak-*
+*.orig
+*~
