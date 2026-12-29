@@ -38,7 +38,9 @@ public struct DashboardRootView: View {
                 VStack(alignment: .leading, spacing: 12) {
                     topHeaderBar
 
-                    topPillStrip
+                    if viewModel.selectedTab == .devices || viewModel.selectedTab == .tree {
+                        topPillStrip
+                    }
 
                     contentColumn
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -188,42 +190,18 @@ public struct DashboardRootView: View {
     private var topPillStrip: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 12) {
-                // View switcher pill group (always visible so navigation back is 1 click)
-                HStack(spacing: 2) {
-                    ForEach([StationhouseTab.devices, .tree, .agents, .activity, .localAI]) { tab in
-                        let selected = viewModel.selectedTab == tab
-                        Button {
-                            withAnimation(reduceMotion ? nil : .snappy(duration: 0.18)) {
-                                viewModel.selectedTab = tab
-                            }
-                        } label: {
-                            Text(tab.title)
-                                .font(.system(size: 12, weight: selected ? .semibold : .medium, design: .rounded))
-                                .padding(.horizontal, 14)
-                                .padding(.vertical, 6)
-                                .background {
-                                    if selected {
-                                        Capsule().fill(
-                                            colorScheme == .dark
-                                                ? Color.white.opacity(0.24)
-                                                : StationhousePalette.accent.opacity(0.18)
-                                        )
-                                    }
-                                }
-                                .foregroundStyle(
-                                    selected
-                                        ? (colorScheme == .dark ? Color.white : StationhousePalette.accent)
-                                        : Color.primary.opacity(0.78)
-                                )
+                if viewModel.selectedTab == .devices {
+                    // Category filter pill group
+                    HStack(spacing: 2) {
+                        categoryChip(id: nil, title: "All")
+                        ForEach(viewModel.classifier.sortedCategories) { cat in
+                            categoryChip(id: cat.id, title: cat.displayName)
                         }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel(tab.title)
-                        .accessibilityAddTraits(selected ? .isSelected : [])
                     }
+                    .padding(3)
+                    .background(.ultraThinMaterial, in: Capsule())
+                    .overlay(Capsule().strokeBorder(Color.white.opacity(0.18), lineWidth: 1))
                 }
-                .padding(3)
-                .background(.ultraThinMaterial, in: Capsule())
-                .overlay(Capsule().strokeBorder(Color.white.opacity(0.18), lineWidth: 1))
 
                 if viewModel.selectedTab == .devices || viewModel.selectedTab == .tree {
                     Button {
@@ -255,37 +233,6 @@ public struct DashboardRootView: View {
                     .buttonStyle(.plain)
                     .accessibilityLabel("Hide offline devices")
                     .accessibilityAddTraits(viewModel.hideOfflineDevices ? .isSelected : [])
-                }
-
-                if viewModel.selectedTab == .devices {
-                    // Category filter pill group
-                    HStack(spacing: 2) {
-                        categoryChip(id: nil, title: "All")
-                        ForEach(viewModel.classifier.sortedCategories) { cat in
-                            categoryChip(id: cat.id, title: cat.displayName)
-                        }
-                    }
-                    .padding(3)
-                    .background(.ultraThinMaterial, in: Capsule())
-                    .overlay(Capsule().strokeBorder(Color.white.opacity(0.18), lineWidth: 1))
-                } else if viewModel.selectedTab == .settings {
-                    Button {
-                        withAnimation(.snappy(duration: 0.18)) {
-                            viewModel.selectedTab = .devices
-                        }
-                    } label: {
-                        HStack(spacing: 5) {
-                            Image(systemName: "chevron.left")
-                                .font(.system(size: 10, weight: .bold))
-                            Text("Back to Devices")
-                                .font(.system(size: 12, weight: .semibold, design: .rounded))
-                        }
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 6)
-                        .background(.ultraThinMaterial, in: Capsule())
-                        .overlay(Capsule().strokeBorder(Color.white.opacity(0.18), lineWidth: 1))
-                    }
-                    .buttonStyle(.plain)
                 }
             }
             .padding(.horizontal, 20)

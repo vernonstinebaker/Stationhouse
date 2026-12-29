@@ -102,3 +102,8 @@
 - Added `hideOfflineDevices` toggle (`"Hide Offline"` / `"Offline Hidden"` pill on `Devices` and `Tree` + compact site menu item), hiding `.offline` devices while keeping `.online` and `.sleeping` visible.
 - Verified: **182 tests passing** (`152` kit + `30` UI), 0 warnings, **95.89% line coverage** on `StationhouseKit` (`2680/2795` lines).
 - Verified live `store.json` after dual-Mac deploy (`LOCAL CODESIGN OK` PID `27060`, secondary Mac `MBA CODESIGN OK` PID `82466`): **99 → 62 devices**, duplicate-name groups **37 → 1** (only the 5 distinct Tailscale iOS `localhost` peers).
+
+## 2026-12-29 — Remove redundant top view-switcher pills
+- Removed the duplicate view-switcher pill group and `"Back to Devices"` pill from `DashboardRootView.topPillStrip` so the floating left sidebar is the single navigation control.
+- Kept category filter pills (`All / Computers / Network / Home / Media`) on `Devices` and the `"Hide Offline"` toggle pill on `Devices`/`Tree`; hid the strip entirely on `Agents`, `Activity`, `Local AI`, and `Settings`.
+- Recaptured all 15 screenshots and visually inspected `devices-dark.png`, `devices-light.png`, and `local-ai-dark.png`.
