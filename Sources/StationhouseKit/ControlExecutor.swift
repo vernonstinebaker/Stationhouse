@@ -24,8 +24,28 @@ public struct ControlRequest: Sendable, Equatable {
     }
 }
 
+public protocol ControlAuthenticating: Sendable {
+    func authenticate(reason: String, at now: Date) async -> ControlAuthContext?
+}
+
+/// Explicit dry-run stub authenticator used only by the Phase 8 dry-run seam
+/// and tests. Replace with a real LocalAuthentication verifier before enabling
+/// live smart-device actuation.
+public struct DryRunStubAuthenticator: ControlAuthenticating, Sendable {
+    public let subject: String
+
+    public init(subject: String = "local-owner") {
+        self.subject = subject
+    }
+
+    public func authenticate(reason _: String, at now: Date) async -> ControlAuthContext? {
+        ControlAuthContext(subject: subject, authenticatedAt: now, method: "dry-run-stub")
+    }
+}
+
 public enum ControlRejectionReason: String, Codable, Sendable, Equatable {
     case missingAuthentication
+    case expiredAuthentication
     case controlsDisabled
     case missingCapability
     case unsupportedAction
@@ -73,10 +93,12 @@ public enum ControlError: Error, Equatable, Sendable {
 /// Read-only endpoints (`CollectorAPI`, `LocalAIProbe`, `LANProber`) hold no reference to this type.
 public actor AuthenticatedControlExecutor {
     public let maxAuditEntries: Int
+    public let maxAuthAge: TimeInterval
     public private(set) var auditLog: [ControlAuditEntry] = []
 
-    public init(maxAuditEntries: Int = 500) {
+    public init(maxAuditEntries: Int = 500, maxAuthAge: TimeInterval = 300) {
         self.maxAuditEntries = max(1, maxAuditEntries)
+        self.maxAuthAge = max(1, maxAuthAge)
     }
 
     public func executeDryRun(
@@ -88,6 +110,11 @@ public actor AuthenticatedControlExecutor {
             let entry = record(request: request, subject: nil, outcome: .rejected, reason: .missingAuthentication)
             _ = entry
             throw ControlError.rejected(.missingAuthentication)
+        }
+        let age = request.requestedAt.timeIntervalSince(auth.authenticatedAt)
+        guard age <= maxAuthAge && age >= -5 else {
+            _ = record(request: request, subject: auth.subject, outcome: .rejected, reason: .expiredAuthentication)
+            throw ControlError.rejected(.expiredAuthentication)
         }
         guard device.capabilities.contains(.controllable) else {
             _ = record(request: request, subject: auth.subject, outcome: .rejected, reason: .missingCapability)

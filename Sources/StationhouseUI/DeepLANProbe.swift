@@ -466,8 +466,17 @@ public enum DeepLANProbe {
         config.timeoutIntervalForResource = timeoutSeconds
         let session = URLSession(configuration: config)
         defer { session.invalidateAndCancel() }
-        guard let (data, response) = try? await session.data(for: req) else { return nil }
-        let prefixData = data.prefix(4096)
+        guard let (bytes, response) = try? await session.bytes(for: req) else { return nil }
+        var prefixData = Data()
+        prefixData.reserveCapacity(4096)
+        do {
+            for try await byte in bytes {
+                prefixData.append(byte)
+                if prefixData.count >= 4096 { break }
+            }
+        } catch {
+            if prefixData.isEmpty { return nil }
+        }
         let body = String(decoding: prefixData, as: UTF8.self)
         if let title = extractHTMLTitle(from: body) {
             return title

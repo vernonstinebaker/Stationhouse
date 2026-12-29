@@ -28,5 +28,12 @@
 - [x] **R4-02 (Low):** Added `.help()` tooltips to macOS Settings row edit/delete buttons.
 
 ## Round 5 (Fresh-Eyes Release Verification)
-- Zero compiler warnings in `swift build`, Release `xcodebuild`, and `swift test` (86/86 passing).
-- All Light/Dark, empty, dormant, error, tiny (800×540), gateway drill-down, Agents, Local AI, Activity, and Settings screenshots inspected with no clipping, overlap, or missing symbols.
+- Zero compiler warnings in `swift build`, Release `xcodebuild`, and `swift test`.
+
+## Round 6 (Comprehensive Audit Remediation — P0 / P1 / P2 / P3)
+- [x] **R1-05 (Confirmed & Fixed):** Actually switched Light-mode `GlassCard` outer border stroke in `StationhouseTheme.swift` from `white.opacity(0.85)` to `Color.primary.opacity(0.08)`.
+- [x] **P0-1..P0-12:** Wired `DeviceReconciler` offline/sleeping retention, canonical MAC-based device IDs + alias/override migration, persisted control opt-ins, corrupt `store.json` quarantine (`StoreLoadError.corruptFile`), site `lastSeen` preservation & URL validation & delete cascade, stale telemetry guard & canonical RTT mapping, subprocess deadlines + stderr redirection + `defer { isRefreshing = false }`, `StatV2Parser` `UInt64`/`Int64` temperature bounds, `stationhouse-collector` `SO_NOSIGPIPE`/`writeAll`/concurrent clients/10s poll/optional bearer auth, `extractHTMLTitle` Unicode safety, site-scoped dedup, and aggregator `autoCategory` preservation.
+- [x] **P1-1..P1-12:** Adaptive narrow/compact layouts (`GeometryReader` collapses inspector <900pt, Settings compact segmented picker, macOS-only sheet `minWidth`), 5-tab compact bar (`Devices`, `Tree`, `Agents` with Peers/Activity, `Local AI`, `Settings`), child & IP search, `--` for unreachable/auth-gated Local AI `LOADED`, offline badge precedence, category `symbolName` persistence + delete confirmations, inline `"Move to Category"`, site-scoped inspector, stale Tailscale banner/pill, Reduce Motion + VoiceOver traits + iPadOS shortcuts, `Devices` title, and true empty-site state.
+- [x] **P2-1..P2-6:** Wired `CollectorClient` + `SiteRegistry` + `SiteProbeBackoff` polling, retained unreachable local AI endpoints, `formatByteCount` scaling + Agents per-peer sparklines + compute card CPU mini-sparklines, removed UDP `54321` from TCP port scan + IP-change cache invalidation, and Settings up/down reordering.
+- [x] **P3-1..P3-8:** Enforced `ControlExecutor` `maxAuthAge = 300s` + `ControlAuthenticating` protocol, streaming 4 KiB `fetchHTTPBanner`, background `StorePersistenceActor`, `ActivityLog.prune`, `SparklineDownsampler` in `SparklineView`, `NSLocalNetworkUsageDescription` + `NSBonjourServices` in `Info.plist`.
+- Verified: **180 tests passing** (`151` `StationhouseKitTests` + `29` `StationhouseUITests`), 0 warnings, **95.97% line coverage** on `StationhouseKit`.

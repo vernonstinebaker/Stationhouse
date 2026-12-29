@@ -120,7 +120,9 @@ public final class StationhouseViewModel {
     public var categoryEditorDraft: CategoryEditorDraft? = nil
 
     private let storeFile: any StorePersisting
+    private let persistenceActor: StorePersistenceActor?
     private let controlExecutor = AuthenticatedControlExecutor()
+    private let controlAuthenticator: any ControlAuthenticating
     private let liveProvider = LiveDataProvider()
     private let collectorClient: CollectorClient
     private var siteRegistry = SiteRegistry()
@@ -138,10 +140,13 @@ public final class StationhouseViewModel {
     public init(
         storeFile: any StorePersisting = InMemoryStoreFile(),
         collectorHTTP: any HTTPFetching = URLSessionHTTPFetcher(),
+        controlAuthenticator: any ControlAuthenticating = DryRunStubAuthenticator(),
         loadDemoFixtures: Bool = false,
         now: Date = Date()
     ) {
         self.storeFile = storeFile
+        self.persistenceActor = (storeFile is DiskStoreFile) ? StorePersistenceActor(storeFile: storeFile) : nil
+        self.controlAuthenticator = controlAuthenticator
         self.collectorClient = CollectorClient(http: collectorHTTP, timeoutSeconds: 3.0)
         self.isDemoMode = loadDemoFixtures
         self.now = loadDemoFixtures ? DemoFixtureData.referenceDate : now
@@ -696,6 +701,7 @@ public final class StationhouseViewModel {
         telemetryByDevice = telemetryByDevice.filter { liveIDs.contains($0.key) }
         scannedPortsByDeviceID = scannedPortsByDeviceID.filter { liveIDs.contains($0.key) }
         cpuHistoryByDevice = cpuHistoryByDevice.filter { liveIDs.contains($0.key) }
+        activityLog.prune(keepingDeviceIDs: liveIDs)
     }
 
     /// Merges one discovery cycle with canonical stable IDs, alias/override
@@ -893,9 +899,10 @@ public final class StationhouseViewModel {
 
     public func runDryRunControl(deviceID: String, action: ControlAction) async {
         guard let device = devices.first(where: { $0.id == deviceID }) else { return }
-        let auth = ControlAuthContext(subject: "local-owner", authenticatedAt: Date(), method: "biometric-simulated")
+        let requestedAt = Date()
+        let auth = await controlAuthenticator.authenticate(reason: "Dry-run control: \(action.rawValue) on \(device.name)", at: requestedAt)
         _ = try? await controlExecutor.executeDryRun(
-            request: ControlRequest(deviceID: device.id, action: action, requestedAt: Date()),
+            request: ControlRequest(deviceID: device.id, action: action, requestedAt: requestedAt),
             on: device,
             auth: auth
         )
@@ -913,10 +920,22 @@ public final class StationhouseViewModel {
             controlOptIns: controlOptIns,
             activityEvents: Array(activityEvents.prefix(200))
         )
-        do {
-            try storeFile.save(store)
-        } catch {
-            lastErrorMessage = "Failed to save store: \(error.localizedDescription)"
+        if let persistenceActor {
+            Task { [weak self] in
+                do {
+                    try await persistenceActor.save(store)
+                } catch {
+                    await MainActor.run {
+                        self?.lastErrorMessage = "Failed to save store: \(error.localizedDescription)"
+                    }
+                }
+            }
+        } else {
+            do {
+                try storeFile.save(store)
+            } catch {
+                lastErrorMessage = "Failed to save store: \(error.localizedDescription)"
+            }
         }
     }
 

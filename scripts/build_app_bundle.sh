@@ -82,6 +82,21 @@ cat << 'EOF' > "${APP}/Contents/Info.plist"
     <string>27.0</string>
     <key>NSHighResolutionCapable</key>
     <true/>
+    <key>NSLocalNetworkUsageDescription</key>
+    <string>Stationhouse discovers local LAN devices, Bonjour services, and read-only telemetry endpoints on your networks.</string>
+    <key>NSBonjourServices</key>
+    <array>
+        <string>_airplay._tcp</string>
+        <string>_raop._tcp</string>
+        <string>_hap._tcp</string>
+        <string>_matter._tcp</string>
+        <string>_miio._udp</string>
+        <string>_googlecast._tcp</string>
+        <string>_smb._tcp</string>
+        <string>_ipp._tcp</string>
+        <string>_sparkesp32._tcp</string>
+        <string>_http._tcp</string>
+    </array>
 </dict>
 </plist>
 EOF

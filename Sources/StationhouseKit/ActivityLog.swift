@@ -62,6 +62,15 @@ public struct ActivityLog: Sendable, Equatable {
         }
         return event
     }
+
+    /// Removes cached reachability entries for devices no longer tracked.
+    public mutating func prune(keepingDeviceIDs activeIDs: Set<String>) {
+        lastStates = lastStates.filter { key, _ in
+            guard let sep = key.range(of: "::") else { return true }
+            let devID = String(key[sep.upperBound...])
+            return activeIDs.contains(devID)
+        }
+    }
 }
 
 public enum SparklineDownsampler {

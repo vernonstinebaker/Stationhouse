@@ -250,4 +250,54 @@ struct AuditP0Tests {
         #expect(api.handle(method: "GET", path: "/history", authorizationHeader: "Bearer synthetic-test-token").statusCode == 200)
         #expect(api.handle(method: "POST", path: "/snapshot", authorizationHeader: "Bearer synthetic-test-token").statusCode == 405)
     }
+
+    @Test func controlExecutorRejectsExpiredAndFutureAuthentication() async {
+        let executor = AuthenticatedControlExecutor(maxAuditEntries: 10, maxAuthAge: 300)
+        let device = DeviceNode(
+            id: "dev-lamp",
+            siteID: "site-local",
+            name: "Lamp",
+            kind: .light,
+            reachability: .online,
+            capabilities: [.controllable],
+            control: .described(actions: [.toggle]).optedIn()
+        )
+        let expiredAuth = ControlAuthContext(subject: "owner", authenticatedAt: t0.addingTimeInterval(-301), method: "dry-run-stub")
+        do {
+            _ = try await executor.executeDryRun(request: ControlRequest(deviceID: device.id, action: .toggle, requestedAt: t0), on: device, auth: expiredAuth)
+            Issue.record("Expected expiredAuthentication for stale auth")
+        } catch let error as ControlError {
+            #expect(error == .rejected(.expiredAuthentication))
+        } catch {
+            Issue.record("Unexpected error: \(error)")
+        }
+
+        let futureAuth = ControlAuthContext(subject: "owner", authenticatedAt: t0.addingTimeInterval(30), method: "dry-run-stub")
+        do {
+            _ = try await executor.executeDryRun(request: ControlRequest(deviceID: device.id, action: .toggle, requestedAt: t0), on: device, auth: futureAuth)
+            Issue.record("Expected expiredAuthentication for future auth")
+        } catch let error as ControlError {
+            #expect(error == .rejected(.expiredAuthentication))
+        } catch {
+            Issue.record("Unexpected error: \(error)")
+        }
+
+        let freshAuth = await DryRunStubAuthenticator().authenticate(reason: "test", at: t0)
+        let ok = try? await executor.executeDryRun(request: ControlRequest(deviceID: device.id, action: .toggle, requestedAt: t0.addingTimeInterval(10)), on: device, auth: freshAuth)
+        #expect(ok?.outcome == .dryRunExecuted)
+    }
+
+    @Test func activityLogPruneDropsInactiveDeviceKeys() {
+        var log = ActivityLog(maxEntries: 50)
+        let a = DeviceNode(id: "dev-a", siteID: "s1", name: "A", kind: .computer, reachability: .online)
+        let b = DeviceNode(id: "dev-b", siteID: "s1", name: "B", kind: .computer, reachability: .online)
+        log.record(device: a, at: t0)
+        log.record(device: b, at: t0)
+        log.prune(keepingDeviceIDs: ["dev-a"])
+
+        var aDown = a; aDown.reachability = .offline
+        var bDown = b; bDown.reachability = .offline
+        #expect(log.record(device: aDown, at: t0.addingTimeInterval(5)) != nil)
+        #expect(log.record(device: bDown, at: t0.addingTimeInterval(5)) == nil)
+    }
 }

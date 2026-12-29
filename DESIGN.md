@@ -23,10 +23,10 @@ Stationhouse is a calm, architectural multi-site device dashboard inspired by Ta
 - Section micro-labels: 10pt bold uppercase with `0.55` tracking (per `llmchat-mac-settings-ui`).
 
 ## Navigation & Layout
-- **macOS / iPadOS regular width:** `HStack` shell / sidebar (`220pt`) with **Overview** views (Devices, Agents, Activity, Local AI), **Sites** switcher with online/dormant/offline badges, and **Settings** trigger. Optional trailing Tailscale traffic summary strip when window width allows.
-- **iOS compact width:** `TabView` (Devices, Agents, Activity, Local AI, Settings) with top site switcher menu.
-- **Settings (macOS `llmchat-mac-settings-ui` pattern):** Labeled **Add** button under each list, one shared Add/Edit modal dialog per entity, and visible **pencil** / **trash** action buttons on each row.
+- **macOS / iPadOS regular width:** Floating translucent left rail + top pill strip with **Devices**, **Tree**, **Agents**, **Activity**, **Local AI**, and **Settings**, plus **Sites** switcher with online/dormant/offline badges. Trailing Tailscale & Local AI inspector collapses cleanly below `900pt` width so narrow windows (`800×540`) never clip.
+- **iOS compact width:** **5-tab** `TabView` (`Devices`, `Tree`, `Agents` with Peers/Activity segmented switcher, `Local AI`, `Settings`) with top site switcher menu.
+- **Settings (macOS `llmchat-mac-settings-ui` pattern):** Labeled **Add** button under each list, one shared Add/Edit modal dialog per entity, up/down reorder chevrons, confirmation dialogs on delete, and visible **pencil** / **trash** action buttons on each row. Adapts to a segmented section picker on compact widths.
 
 ## States & Accessibility
-- Empty, loading, offline/dormant-site, and error states use structured `ContentUnavailableView` / glass status banners that preserve last-known devices.
-- Every interactive control has an explicit VoiceOver label/value, keyboard shortcut (`⌘1`–`⌘4`, `⌘,`, `⌘R`), and respects Reduce Motion.
+- Empty, loading, offline/dormant-site, corrupt-store, stale-Tailscale, and error states use structured `ContentUnavailableView` / glass status banners that preserve last-known devices.
+- Every interactive control has an explicit VoiceOver label/selected trait, keyboard shortcut (`⌘1`–`⌘5`, `⌘,`, `⌘R` on macOS & iPadOS), and honors `@Environment(\.accessibilityReduceMotion)`.

@@ -304,13 +304,20 @@ public struct SparklineView: View {
     }
 
     public var body: some View {
+        let displayValues: [Double] = {
+            guard values.count > 64 else { return values }
+            let samples = values.enumerated().map {
+                TrafficSample(timestamp: Date(timeIntervalSince1970: Double($0.offset)), rxBytesPerSecond: $0.element, txBytesPerSecond: 0)
+            }
+            return SparklineDownsampler.downsample(samples, maxPoints: 64).map(\.rxBytesPerSecond)
+        }()
         GeometryReader { proxy in
             let w = proxy.size.width
             let h = proxy.size.height
-            let maxVal = max(values.max() ?? 1, 1)
-            if values.count >= 2 {
-                let step = w / CGFloat(values.count - 1)
-                let points = values.enumerated().map { idx, val in
+            let maxVal = max(displayValues.max() ?? 1, 1)
+            if displayValues.count >= 2 {
+                let step = w / CGFloat(displayValues.count - 1)
+                let points = displayValues.enumerated().map { idx, val in
                     CGPoint(x: CGFloat(idx) * step, y: h - (CGFloat(val / maxVal) * (h - 4)) - 2)
                 }
 

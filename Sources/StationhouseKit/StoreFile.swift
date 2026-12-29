@@ -68,6 +68,19 @@ public struct DiskStoreFile: StorePersisting, Sendable {
     }
 }
 
+/// Background actor for non-blocking disk persistence of `StationhouseStore`.
+public actor StorePersistenceActor {
+    private let storeFile: any StorePersisting
+
+    public init(storeFile: any StorePersisting) {
+        self.storeFile = storeFile
+    }
+
+    public func save(_ store: StationhouseStore) throws {
+        try storeFile.save(store)
+    }
+}
+
 /// Thread-safe in-memory fake for `StorePersisting`.
 public final class InMemoryStoreFile: StorePersisting, @unchecked Sendable {
     private let lock = NSLock()
