@@ -83,6 +83,7 @@ public final class StationhouseViewModel {
     /// `nil` means "All Sites".
     public var selectedSiteID: String? = "site-primary"
     public var selectedCategoryID: String? = nil
+    public var hideOfflineDevices: Bool = false
     public var searchText: String = ""
     public var isRefreshing: Bool = false
     public var lastErrorMessage: String? = nil
@@ -273,6 +274,9 @@ public final class StationhouseViewModel {
         let topLevel = tree.roots
         let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         let filtered = topLevel.filter { node in
+            if hideOfflineDevices, node.reachability == .offline {
+                return false
+            }
             if let selectedCategoryID, node.effectiveCategory != selectedCategoryID {
                 return false
             }
@@ -686,6 +690,7 @@ public final class StationhouseViewModel {
             devices = DeviceReconciler.reconcile(
                 previous: localAndExisting + devices.filter { remoteIDs.contains($0.siteID) },
                 incoming: localAndExisting + remoteNodes,
+                aliases: deviceIDAliases,
                 at: sampleTime
             )
             for node in remoteNodes {
@@ -748,6 +753,7 @@ public final class StationhouseViewModel {
         let reconciled = DeviceReconciler.reconcile(
             previous: devices,
             incoming: mergeResult.nodes,
+            aliases: deviceIDAliases,
             at: sampleTime
         )
         for node in reconciled {

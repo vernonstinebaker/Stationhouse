@@ -300,4 +300,28 @@ struct AuditP0Tests {
         #expect(log.record(device: aDown, at: t0.addingTimeInterval(5)) != nil)
         #expect(log.record(device: bDown, at: t0.addingTimeInterval(5)) == nil)
     }
+
+    @Test func reconciler_drops_superseded_legacy_arp_mdns_and_ts_duplicates() {
+        let legacyARP = DeviceNode(id: "arp-5e:c6:b9:fd:b1:b4", siteID: "site-local", name: "Private Wi-Fi (.14)", kind: .unknown, reachability: .online, lastSeen: t0.addingTimeInterval(-180), isTrackWhenOffline: true)
+        let legacyMDNS = DeviceNode(id: "mdns-masterbedroom", siteID: "site-local", name: "Master Bedroom", kind: .mediaPlayer, reachability: .online, lastSeen: t0.addingTimeInterval(-180), isTrackWhenOffline: true)
+        let legacyTS = DeviceNode(id: "ts-node-spark", siteID: "site-local", name: "compute-node", kind: .server, reachability: .online, lastSeen: t0.addingTimeInterval(-180), isTrackWhenOffline: true)
+        let offlineOther = DeviceNode(id: "mac-001122334455", siteID: "site-local", name: "Old Sensor", kind: .sensor, reachability: .offline, lastSeen: t0.addingTimeInterval(-900), isTrackWhenOffline: true)
+
+        let incomingMedia = DeviceNode(id: "mac-5ec6b9fdb1b4", siteID: "site-local", name: "Master Bedroom", kind: .mediaPlayer, reachability: .online, lastSeen: t0, isTrackWhenOffline: true)
+        let incomingSpark = DeviceNode(id: "mac-4cbb477df276", siteID: "site-local", name: "compute-node", kind: .server, reachability: .online, lastSeen: t0, isTrackWhenOffline: true)
+
+        let aliases: [String: String] = [
+            "mdns-masterbedroom": "mac-5ec6b9fdb1b4",
+            "ts-node-spark": "mac-4cbb477df276"
+        ]
+
+        let reconciled = DeviceReconciler.reconcile(
+            previous: [legacyARP, legacyMDNS, legacyTS, offlineOther],
+            incoming: [incomingMedia, incomingSpark],
+            aliases: aliases,
+            at: t0
+        )
+        let ids = Set(reconciled.map(\.id))
+        #expect(ids == ["mac-5ec6b9fdb1b4", "mac-4cbb477df276", "mac-001122334455"])
+    }
 }

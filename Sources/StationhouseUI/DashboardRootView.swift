@@ -225,6 +225,38 @@ public struct DashboardRootView: View {
                 .background(.ultraThinMaterial, in: Capsule())
                 .overlay(Capsule().strokeBorder(Color.white.opacity(0.18), lineWidth: 1))
 
+                if viewModel.selectedTab == .devices || viewModel.selectedTab == .tree {
+                    Button {
+                        withAnimation(reduceMotion ? nil : .snappy(duration: 0.18)) {
+                            viewModel.hideOfflineDevices.toggle()
+                        }
+                    } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: viewModel.hideOfflineDevices ? "eye.slash.fill" : "eye")
+                                .font(.system(size: 11, weight: .semibold))
+                            Text(viewModel.hideOfflineDevices ? "Offline Hidden" : "Hide Offline")
+                                .font(.system(size: 12, weight: viewModel.hideOfflineDevices ? .semibold : .medium, design: .rounded))
+                        }
+                        .padding(.horizontal, 13)
+                        .padding(.vertical, 7)
+                        .foregroundStyle(
+                            viewModel.hideOfflineDevices
+                                ? (colorScheme == .dark ? Color.white : StationhousePalette.accent)
+                                : Color.primary.opacity(0.78)
+                        )
+                        .background(
+                            viewModel.hideOfflineDevices
+                                ? AnyShapeStyle(colorScheme == .dark ? Color.white.opacity(0.24) : StationhousePalette.accent.opacity(0.18))
+                                : AnyShapeStyle(.ultraThinMaterial),
+                            in: Capsule()
+                        )
+                        .overlay(Capsule().strokeBorder(Color.white.opacity(0.18), lineWidth: 1))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Hide offline devices")
+                    .accessibilityAddTraits(viewModel.hideOfflineDevices ? .isSelected : [])
+                }
+
                 if viewModel.selectedTab == .devices {
                     // Category filter pill group
                     HStack(spacing: 2) {
@@ -383,6 +415,15 @@ public struct DashboardRootView: View {
                 Button("\(item.name) (\(item.badgeText))") {
                     viewModel.selectedSiteID = item.id
                 }
+            }
+            Divider()
+            Button {
+                viewModel.hideOfflineDevices.toggle()
+            } label: {
+                Label(
+                    viewModel.hideOfflineDevices ? "Show Offline Devices" : "Hide Offline Devices",
+                    systemImage: viewModel.hideOfflineDevices ? "eye" : "eye.slash"
+                )
             }
         } label: {
             HStack(spacing: 4) {

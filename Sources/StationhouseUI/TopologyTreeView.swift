@@ -36,6 +36,7 @@ public struct TopologyTreeView: View {
         let tree = DeviceTree(nodes: siteDevices)
         let query = viewModel.searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         let roots = tree.roots.filter { node in
+            if viewModel.hideOfflineDevices, node.reachability == .offline { return false }
             if query.isEmpty { return true }
             if node.name.lowercased().contains(query) ||
                 (node.hardware?.lowercased().contains(query) ?? false) ||

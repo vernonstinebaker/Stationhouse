@@ -31,4 +31,23 @@ struct AuditP1UITests {
         #expect(updated.displayName == "AV & Media")
         #expect(updated.symbolName == "tv.fill")
     }
+
+    @Test func hide_offline_filter_excludes_offline_devices_while_keeping_online_and_sleeping() {
+        let vm = StationhouseViewModel(loadDemoFixtures: true)
+        vm.selectedSiteID = "site-primary"
+        let withOffline = vm.visibleDevices
+        #expect(withOffline.contains(where: { $0.reachability == .online }))
+        #expect(withOffline.contains(where: { $0.reachability == .sleeping }))
+
+        // Force one top-level device offline
+        if let idx = vm.devices.firstIndex(where: { $0.id == "dev-nas" }) {
+            vm.devices[idx].reachability = .offline
+        }
+        #expect(vm.visibleDevices.contains(where: { $0.id == "dev-nas" }))
+
+        vm.hideOfflineDevices = true
+        #expect(!vm.visibleDevices.contains(where: { $0.id == "dev-nas" }))
+        #expect(vm.visibleDevices.contains(where: { $0.reachability == .online }))
+        #expect(vm.visibleDevices.contains(where: { $0.reachability == .sleeping }))
+    }
 }
