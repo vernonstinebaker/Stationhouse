@@ -124,6 +124,7 @@ public actor LiveDataProvider {
     private let http: any HTTPFetching
     private let tailscaleService: TailscaleService?
     private let aiProbe: LocalAIProbe
+    private var peerProbeBackoff: [String: (failures: Int, nextAllowed: Date)] = [:]
 
     public init(http: any HTTPFetching = URLSessionHTTPFetcher()) {
         self.http = http
@@ -226,9 +227,13 @@ public actor LiveDataProvider {
                     telemetryTargets[hostID] = url
                 }
                 for spec in Self.peerAIProbeSpecs {
+                    let epID = "peer-\(peer.id)-\(spec.suffix)"
+                    if let entry = peerProbeBackoff[epID], now < entry.nextAllowed {
+                        continue
+                    }
                     guard let url = URL(string: "http://\(ipv4):\(spec.port)") else { continue }
                     candidatePeerEndpoints.append(LocalAIEndpoint(
-                        id: "peer-\(peer.id)-\(spec.suffix)",
+                        id: epID,
                         name: "\(spec.label) (\(peer.hostName))",
                         baseURL: url,
                         kind: spec.kind,
@@ -236,9 +241,14 @@ public actor LiveDataProvider {
                     ))
                 }
             }
-        } else if telemetryTargets["local-self"] == nil,
-                  let selfURL = URL(string: "http://127.0.0.1:5280/stat?v=2") {
-            telemetryTargets["local-self"] = selfURL
+        } else {
+            for idx in taggedLocalEndpoints.indices where taggedLocalEndpoints[idx].hostDeviceID == nil {
+                taggedLocalEndpoints[idx].hostDeviceID = "local-self"
+            }
+            if telemetryTargets["local-self"] == nil,
+               let selfURL = URL(string: "http://127.0.0.1:5280/stat?v=2") {
+                telemetryTargets["local-self"] = selfURL
+            }
         }
 
         let fastAIProbe = LocalAIProbe(http: http, timeoutSeconds: 0.9)
@@ -291,26 +301,64 @@ public actor LiveDataProvider {
         let bonjourRecords = await bonjourTask
         let miioDevices = await miioTask
 
-        let aiStatuses = (localAIResults.filter { $0.health != .unreachable || $0.endpointID == "local-mlx" } + peerAIResults)
-            .sorted { ($0.health == .healthy ? 0 : 1, $0.name) < ($1.health == .healthy ? 0 : 1, $1.name) }
-
-        // Best-effort reverse DNS on up to 16 ARP entries for cross-protocol dedup
-        for i in arpEntries.indices.prefix(16) {
-            if let resolved = DeepLANProbe.reverseDNS(ip: arpEntries[i].ipAddress) {
-                arpEntries[i].hostname = resolved
+        // Update backoff for unreachable remote peer AI ports (exponential cap 5 min)
+        let probedPeerIDs = Set(candidatePeerEndpoints.map(\.id))
+        let responsivePeerIDs = Set(peerAIResults.map(\.endpointID))
+        for epID in probedPeerIDs {
+            if responsivePeerIDs.contains(epID) {
+                peerProbeBackoff[epID] = nil
+            } else {
+                let prevFailures = peerProbeBackoff[epID]?.failures ?? 0
+                let nextFailures = prevFailures + 1
+                let delay = min(300.0, 20.0 * pow(2.0, Double(min(nextFailures - 1, 5))))
+                peerProbeBackoff[epID] = (nextFailures, now.addingTimeInterval(delay))
             }
         }
 
-        // Measure fast non-privileged TCP RTT for up to 10 discovered LAN hosts (port 80/443/22)
-        var latencies: [String: Double] = [:]
-        for entry in arpEntries.prefix(10) {
-            if let rtt = await DeepLANProbe.measureTCPLatencyMS(host: entry.ipAddress, port: 80, timeoutSeconds: 0.25) {
-                latencies["arp-\(entry.macAddress)"] = rtt
-            } else if let rtt = await DeepLANProbe.measureTCPLatencyMS(host: entry.ipAddress, port: 443, timeoutSeconds: 0.25) {
-                latencies["arp-\(entry.macAddress)"] = rtt
-            } else if let rtt = await DeepLANProbe.measureTCPLatencyMS(host: entry.ipAddress, port: 22, timeoutSeconds: 0.25) {
-                latencies["arp-\(entry.macAddress)"] = rtt
+        // Retain all configured local AI endpoints (even when unreachable) + reachable peer AI endpoints
+        let aiStatuses = (localAIResults + peerAIResults)
+            .sorted {
+                let rank0 = $0.health == .healthy ? 0 : ($0.health == .degraded ? 1 : 2)
+                let rank1 = $1.health == .healthy ? 0 : ($1.health == .degraded ? 1 : 2)
+                return (rank0, $0.name) < (rank1, $1.name)
             }
+
+        // Concurrent bounded reverse DNS on up to 16 ARP entries
+        let dnsSlice = Array(arpEntries.prefix(16).enumerated())
+        let resolvedDNS: [Int: String] = await withTaskGroup(of: (Int, String?).self) { group in
+            for (idx, entry) in dnsSlice {
+                group.addTask { (idx, DeepLANProbe.reverseDNS(ip: entry.ipAddress)) }
+            }
+            var out: [Int: String] = [:]
+            for await (idx, name) in group {
+                if let name { out[idx] = name }
+            }
+            return out
+        }
+        for (idx, name) in resolvedDNS {
+            arpEntries[idx].hostname = name
+        }
+
+        // Concurrent bounded TCP RTT probe on up to 10 discovered LAN hosts
+        let rttSlice = Array(arpEntries.prefix(10))
+        let latencies: [String: Double] = await withTaskGroup(of: (String, Double?).self) { group in
+            for entry in rttSlice {
+                group.addTask {
+                    if let rtt = await DeepLANProbe.measureTCPLatencyMS(host: entry.ipAddress, port: 80, timeoutSeconds: 0.25) {
+                        return ("arp-\(entry.macAddress)", rtt)
+                    } else if let rtt = await DeepLANProbe.measureTCPLatencyMS(host: entry.ipAddress, port: 443, timeoutSeconds: 0.25) {
+                        return ("arp-\(entry.macAddress)", rtt)
+                    } else if let rtt = await DeepLANProbe.measureTCPLatencyMS(host: entry.ipAddress, port: 22, timeoutSeconds: 0.25) {
+                        return ("arp-\(entry.macAddress)", rtt)
+                    }
+                    return ("arp-\(entry.macAddress)", nil)
+                }
+            }
+            var out: [String: Double] = [:]
+            for await (id, rtt) in group {
+                if let rtt { out[id] = rtt }
+            }
+            return out
         }
 
         return LiveProbeResult(

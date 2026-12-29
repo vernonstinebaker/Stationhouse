@@ -80,12 +80,22 @@ public struct AgentsView: View {
                                     }
                                     Spacer()
                                     VStack(alignment: .trailing, spacing: 2) {
-                                        Text("Rx \(formatMB(peer.rxBytes)) · Tx \(formatMB(peer.txBytes))")
+                                        Text("Rx \(DashboardFormatting.formatByteCount(peer.rxBytes)) · Tx \(DashboardFormatting.formatByteCount(peer.txBytes))")
                                             .font(.system(size: 11, weight: .medium, design: .rounded))
                                             .monospacedDigit()
                                             .foregroundStyle(.secondary)
                                         pathBadge(peer.path)
                                     }
+                                }
+                                if peer.isOnline,
+                                   let samples = viewModel.trafficSeriesByPeer[peer.id],
+                                   samples.count >= 2 {
+                                    SparklineView(
+                                        values: samples.map(\.rxBytesPerSecond),
+                                        strokeColor: StationhousePalette.accentBright,
+                                        height: 22
+                                    )
+                                    .padding(.top, 4)
                                 }
                             }
                         }
@@ -94,10 +104,6 @@ public struct AgentsView: View {
             }
             .padding(20)
         }
-    }
-
-    private func formatMB(_ bytes: UInt64) -> String {
-        String(format: "%.1f MB", Double(bytes) / 1_048_576.0)
     }
 
     @ViewBuilder

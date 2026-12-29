@@ -101,6 +101,7 @@ public final class StationhouseViewModel {
     public var trafficSeries: [TrafficSample]
     public var trafficSeriesByPeer: [String: [TrafficSample]] = [:]
     public var telemetryByDevice: [String: StatV2Snapshot]
+    public var cpuHistoryByDevice: [String: [Double]] = [:]
     public var latencyMSByDevice: [String: Double] = [:]
     public var ipAddressesByDeviceID: [String: [String]] = [:]
     public var mdnsServicesByDeviceID: [String: [String]] = [:]
@@ -121,6 +122,10 @@ public final class StationhouseViewModel {
     private let storeFile: any StorePersisting
     private let controlExecutor = AuthenticatedControlExecutor()
     private let liveProvider = LiveDataProvider()
+    private let collectorClient: CollectorClient
+    private var siteRegistry = SiteRegistry()
+    private var siteBackoff = SiteProbeBackoff(baseInterval: 30, maxInterval: 600)
+    private var lastCollectorAttemptBySite: [String: Date] = [:]
     private var activityLog = ActivityLog(maxEntries: 200)
     private var pollTask: Task<Void, Never>? = nil
 
@@ -132,10 +137,12 @@ public final class StationhouseViewModel {
 
     public init(
         storeFile: any StorePersisting = InMemoryStoreFile(),
+        collectorHTTP: any HTTPFetching = URLSessionHTTPFetcher(),
         loadDemoFixtures: Bool = false,
         now: Date = Date()
     ) {
         self.storeFile = storeFile
+        self.collectorClient = CollectorClient(http: collectorHTTP, timeoutSeconds: 3.0)
         self.isDemoMode = loadDemoFixtures
         self.now = loadDemoFixtures ? DemoFixtureData.referenceDate : now
         if loadDemoFixtures {
@@ -162,6 +169,10 @@ public final class StationhouseViewModel {
             }
             self.trafficSeriesByPeer = byPeer
             self.telemetryByDevice = DemoFixtureData.telemetryByDevice()
+            self.cpuHistoryByDevice = [
+                "dev-desk-mini": [14, 16, 15, 22, 19, 17, 18, 20, 18],
+                "dev-spark": [5, 7, 6, 8, 9, 6, 5, 7, 6]
+            ]
             self.localAIStatuses = DemoFixtureData.localAIStatuses()
             self.ipAddressesByDeviceID = [
                 "dev-desk-mini": ["192.0.2.10", "198.51.100.10"],
@@ -614,7 +625,65 @@ public final class StationhouseViewModel {
             rawLatencyByID: result.latencyMSByDeviceID,
             rawTelemetryByID: result.telemetryByDeviceID
         )
+        await pollConfiguredCollectors(at: sampleTime)
+        pruneStaleCaches()
         persist()
+    }
+
+    /// Polls configured remote site `collectorEndpoint` URLs using `SiteProbeBackoff`
+    /// and merges snapshots through `SiteRegistry` / `MultiSiteAggregator` without
+    /// deleting last-known devices of unreachable or dormant sites.
+    public func pollConfiguredCollectors(at sampleTime: Date) async {
+        let remoteSites = sites.filter { $0.collectorEndpoint != nil && $0.id != "site-local" && $0.id != "site-tailnet" }
+        guard !remoteSites.isEmpty else { return }
+
+        for site in remoteSites {
+            siteRegistry.upsertSite(site)
+            let failures = siteRegistry.failureCount(for: site.id)
+            guard siteBackoff.shouldProbe(siteID: site.id, failures: failures, lastAttempt: lastCollectorAttemptBySite[site.id], now: sampleTime),
+                  let endpoint = site.collectorEndpoint else {
+                continue
+            }
+            lastCollectorAttemptBySite[site.id] = sampleTime
+            do {
+                let snapshot = try await collectorClient.fetchSnapshot(from: endpoint)
+                siteRegistry.recordSuccess(siteID: site.id, snapshot: snapshot, at: sampleTime)
+            } catch {
+                siteRegistry.recordFailure(siteID: site.id, at: sampleTime)
+            }
+        }
+
+        // Sync updated site connectivity back into `sites`
+        for updated in siteRegistry.sites {
+            if let idx = sites.firstIndex(where: { $0.id == updated.id }) {
+                sites[idx] = updated
+            }
+        }
+
+        // Merge remote collector devices (namespaced) alongside local devices
+        let remoteIDs = Set(remoteSites.map(\.id))
+        let remoteNodes = siteRegistry.allDevices(classifier: classifier)
+            .filter { remoteIDs.contains($0.siteID) }
+        if !remoteNodes.isEmpty {
+            let localAndExisting = devices.filter { !remoteIDs.contains($0.siteID) }
+            devices = DeviceReconciler.reconcile(
+                previous: localAndExisting + devices.filter { remoteIDs.contains($0.siteID) },
+                incoming: localAndExisting + remoteNodes,
+                at: sampleTime
+            )
+            for node in remoteNodes {
+                activityLog.record(device: node, at: sampleTime)
+            }
+            activityEvents = activityLog.events.reversed()
+        }
+    }
+
+    private func pruneStaleCaches() {
+        let liveIDs = Set(devices.map(\.id))
+        latencyMSByDevice = latencyMSByDevice.filter { liveIDs.contains($0.key) }
+        telemetryByDevice = telemetryByDevice.filter { liveIDs.contains($0.key) }
+        scannedPortsByDeviceID = scannedPortsByDeviceID.filter { liveIDs.contains($0.key) }
+        cpuHistoryByDevice = cpuHistoryByDevice.filter { liveIDs.contains($0.key) }
     }
 
     /// Merges one discovery cycle with canonical stable IDs, alias/override
@@ -649,6 +718,12 @@ public final class StationhouseViewModel {
         for (rawID, snap) in rawTelemetryByID {
             let canonical = mergeResult.aliasToCanonicalID[rawID] ?? deviceIDAliases[rawID] ?? rawID
             telemetryByDevice[canonical] = snap
+            if let cpu = snap.cpuPercent {
+                var series = cpuHistoryByDevice[canonical] ?? []
+                series.append(Double(cpu))
+                if series.count > 24 { series.removeFirst(series.count - 24) }
+                cpuHistoryByDevice[canonical] = series
+            }
         }
 
         // Retain tracked offline/sleeping devices from previous cycles
@@ -663,6 +738,11 @@ public final class StationhouseViewModel {
 
         devices = reconciled
         for (id, ips) in mergeResult.ipAddressesByDeviceID {
+            let prevIP = ipAddressesByDeviceID[id]?.first(where: { !$0.contains(":") && $0 != "127.0.0.1" })
+            let nextIP = ips.first(where: { !$0.contains(":") && $0 != "127.0.0.1" })
+            if let prevIP, let nextIP, prevIP != nextIP {
+                scannedPortsByDeviceID[id] = nil
+            }
             ipAddressesByDeviceID[id] = ips
         }
         for (id, svcs) in mergeResult.mdnsServicesByDeviceID {
@@ -705,6 +785,8 @@ public final class StationhouseViewModel {
 
     public func deleteSite(id: String) {
         sites.removeAll { $0.id == id }
+        siteRegistry.removeSite(id: id)
+        lastCollectorAttemptBySite[id] = nil
         let removedIDs = Set(devices.filter { $0.siteID == id }.map(\.id))
         devices.removeAll { $0.siteID == id }
         for devID in removedIDs {
@@ -713,8 +795,30 @@ public final class StationhouseViewModel {
             ipAddressesByDeviceID[devID] = nil
             mdnsServicesByDeviceID[devID] = nil
             scannedPortsByDeviceID[devID] = nil
+            cpuHistoryByDevice[devID] = nil
         }
         if selectedSiteID == id { selectedSiteID = sites.first?.id }
+        persist()
+    }
+
+    public func moveSite(id: String, offset: Int) {
+        var ordered = sites.sorted { ($0.sortOrder, $0.name) < ($1.sortOrder, $1.name) }
+        guard let idx = ordered.firstIndex(where: { $0.id == id }) else { return }
+        let target = idx + offset
+        guard target >= 0 && target < ordered.count else { return }
+        ordered.swapAt(idx, target)
+        for i in ordered.indices { ordered[i].sortOrder = i }
+        sites = ordered
+        persist()
+    }
+
+    public func moveCategory(id: String, offset: Int) {
+        var ids = classifier.sortedCategories.map(\.id)
+        guard let idx = ids.firstIndex(of: id) else { return }
+        let target = idx + offset
+        guard target >= 0 && target < ids.count else { return }
+        ids.swapAt(idx, target)
+        try? classifier.reorderCategories(ids: ids)
         persist()
     }
 

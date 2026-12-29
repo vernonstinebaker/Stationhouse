@@ -17,12 +17,16 @@ public struct ScannedPort: Identifiable, Codable, Sendable, Equatable, Hashable 
 /// Curated set of common homelab, network, smart-home, telemetry, and local-AI
 /// ports used for lazy read-only TCP port scanning.
 public enum PortCatalog {
+    /// Common TCP ports scanned lazily on demand. UDP-only services such as
+    /// Xiaomi MiIO (UDP 54321) are discovered via dedicated read-only broadcasts.
     public static let defaultPorts: [UInt16] = [
         22, 53, 80, 443, 445, 548, 631, 1883,
         3000, 5000, 5280, 5801, 5812, 6379, 7000,
         7840, 8000, 8080, 8090, 8443, 8888, 8889,
-        9000, 11434, 54321
+        9000, 11434
     ]
+
+    public static let udpDiscoveryNote = "Xiaomi MiIO uses UDP 54321 (probed separately during refresh)."
 
     public static let httpPorts: Set<UInt16> = [
         80, 3000, 5000, 8000, 8080, 8090, 9000

@@ -180,6 +180,29 @@ public struct SettingsView: View {
                                 .truncationMode(.middle)
                         }
                         Spacer()
+                        HStack(spacing: 4) {
+                            Button {
+                                viewModel.moveSite(id: site.id, offset: -1)
+                            } label: {
+                                Image(systemName: "chevron.up")
+                                    .font(.system(size: 10, weight: .bold))
+                                    .frame(width: 24, height: 24)
+                                    .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 6))
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("Move \(site.name) up")
+
+                            Button {
+                                viewModel.moveSite(id: site.id, offset: 1)
+                            } label: {
+                                Image(systemName: "chevron.down")
+                                    .font(.system(size: 10, weight: .bold))
+                                    .frame(width: 24, height: 24)
+                                    .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 6))
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("Move \(site.name) down")
+                        }
                         Button {
                             viewModel.siteEditorDraft = SiteEditorDraft.forEdit(site)
                         } label: {
@@ -244,6 +267,29 @@ public struct SettingsView: View {
                             TagBadge("Custom", tint: StationhousePalette.accent)
                         }
                         Spacer()
+                        HStack(spacing: 4) {
+                            Button {
+                                viewModel.moveCategory(id: category.id, offset: -1)
+                            } label: {
+                                Image(systemName: "chevron.up")
+                                    .font(.system(size: 10, weight: .bold))
+                                    .frame(width: 24, height: 24)
+                                    .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 6))
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("Move \(category.displayName) up")
+
+                            Button {
+                                viewModel.moveCategory(id: category.id, offset: 1)
+                            } label: {
+                                Image(systemName: "chevron.down")
+                                    .font(.system(size: 10, weight: .bold))
+                                    .frame(width: 24, height: 24)
+                                    .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 6))
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("Move \(category.displayName) down")
+                        }
                         Button {
                             viewModel.categoryEditorDraft = CategoryEditorDraft.forEdit(category)
                         } label: {
