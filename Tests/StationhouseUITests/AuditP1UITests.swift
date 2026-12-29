@@ -80,4 +80,21 @@ struct AuditP1UITests {
         #expect(vm.memoryPeaksByDevice["vps-edge"] == nil)
         #expect(vm.memoryPeaksByDevice["dev-desk-mini"] != nil)
     }
+
+    @Test func setAppActiveUpdatesPollingCadenceAndFlag() {
+        let vm = StationhouseViewModel(loadDemoFixtures: true)
+        #expect(vm.isAppActive == true)
+        let activeCadence = vm.activePollingCadence
+        #expect(activeCadence.fastPollInterval <= 15)
+
+        vm.setAppActive(false)
+        #expect(vm.isAppActive == false)
+        #expect(vm.activePollingCadence.fastPollInterval >= 30)
+        #expect(vm.activePollingCadence.lanDiscoveryInterval >= 180)
+
+        vm.setAppActive(true)
+        #expect(vm.isAppActive == true)
+        #expect(vm.activePollingCadence.fastPollInterval <= 15)
+        #expect(vm.activePollingCadence.lanDiscoveryInterval == 60)
+    }
 }

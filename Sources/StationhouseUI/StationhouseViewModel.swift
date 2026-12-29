@@ -86,6 +86,10 @@ public final class StationhouseViewModel {
     public var hideOfflineDevices: Bool = false
     public var searchText: String = ""
     public var isRefreshing: Bool = false
+    public var isAppActive: Bool = true
+    public private(set) var activePollingCadence: PollingCadence = PollingPolicy.cadence(
+        for: PollingContext(isAppActive: true, isOnBattery: false, isLowPowerMode: false)
+    )
     public var lastErrorMessage: String? = nil
     public var isStoreCorrupted: Bool = false
     public var isEmptyStateForced: Bool = false
@@ -411,18 +415,41 @@ public final class StationhouseViewModel {
 
     // MARK: Actions
 
+    public func setAppActive(_ active: Bool) {
+        let wasActive = isAppActive
+        isAppActive = active
+        activePollingCadence = PollingPolicy.cadence(for: PowerStateReader.currentContext(isAppActive: active))
+        if active && !wasActive && !isDemoMode && pollTask != nil {
+            pollTask?.cancel()
+            pollTask = nil
+            startLivePolling()
+        }
+    }
+
     public func startLivePolling() {
         guard !isDemoMode, pollTask == nil else { return }
         pollTask = Task { [weak self] in
             guard let self else { return }
             while !Task.isCancelled {
-                await self.refresh()
-                try? await Task.sleep(for: .seconds(10))
+                let context = PowerStateReader.currentContext(isAppActive: self.isAppActive)
+                let cadence = PollingPolicy.cadence(for: context)
+                self.activePollingCadence = cadence
+                if !cadence.shouldPausePolling {
+                    await self.refresh(
+                        forceLANDiscovery: false,
+                        lanDiscoveryInterval: cadence.lanDiscoveryInterval
+                    )
+                }
+                let sleepSeconds = max(5, Int(cadence.fastPollInterval))
+                try? await Task.sleep(for: .seconds(sleepSeconds))
             }
         }
     }
 
-    public func refresh() async {
+    public func refresh(
+        forceLANDiscovery: Bool = true,
+        lanDiscoveryInterval: TimeInterval = 60
+    ) async {
         // Red-team guard: prevent overlapping concurrent refresh runs
         guard !isRefreshing else { return }
         isRefreshing = true
@@ -437,7 +464,12 @@ public final class StationhouseViewModel {
             return
         }
 
-        let result = await liveProvider.probe(at: sampleTime)
+        let result = await liveProvider.probe(
+            forceLANDiscovery: forceLANDiscovery,
+            lanDiscoveryInterval: lanDiscoveryInterval,
+            at: sampleTime
+        )
+        let lanSampleTime = result.lanCapturedAt ?? sampleTime
         now = sampleTime
         localAIStatuses = result.aiStatuses
         arpEntryCount = result.arpEntries.count
@@ -596,7 +628,7 @@ public final class StationhouseViewModel {
                 vendor: vendor,
                 kind: inferredKind,
                 reachability: .online,
-                lastSeen: sampleTime,
+                lastSeen: lanSampleTime,
                 isTrackWhenOffline: true,
                 source: "arp"
             ))
@@ -640,7 +672,7 @@ public final class StationhouseViewModel {
                 hardware: "Bonjour · \(cleanServices)",
                 kind: kind,
                 reachability: .online,
-                lastSeen: sampleTime,
+                lastSeen: lanSampleTime,
                 isTrackWhenOffline: true,
                 source: "mdns"
             ))
@@ -657,7 +689,7 @@ public final class StationhouseViewModel {
                 vendor: "Xiaomi",
                 kind: .bluetoothController,
                 reachability: .online,
-                lastSeen: sampleTime,
+                lastSeen: lanSampleTime,
                 isTrackWhenOffline: true,
                 source: "miio"
             ))

@@ -36,6 +36,7 @@
         { "path": "LocalAIProbe.swift", "target-membership": [ "StationhouseKit/compile-sources" ] },
         { "path": "MemoryPeakTracker.swift", "target-membership": [ "StationhouseKit/compile-sources" ] },
         { "path": "MultiSiteAggregator.swift", "target-membership": [ "StationhouseKit/compile-sources" ] },
+        { "path": "PollingPolicy.swift", "target-membership": [ "StationhouseKit/compile-sources" ] },
         { "path": "RingBuffer.swift", "target-membership": [ "StationhouseKit/compile-sources" ] },
         { "path": "ScannedPort.swift", "target-membership": [ "StationhouseKit/compile-sources" ] },
         { "path": "Site.swift", "target-membership": [ "StationhouseKit/compile-sources" ] },
@@ -60,6 +61,7 @@
         { "path": "DevicesView.swift", "target-membership": [ "StationhouseUI/compile-sources" ] },
         { "path": "LiveDataProvider.swift", "target-membership": [ "StationhouseUI/compile-sources" ] },
         { "path": "OUIDatabase.swift", "target-membership": [ "StationhouseUI/compile-sources" ] },
+        { "path": "PowerStateReader.swift", "target-membership": [ "StationhouseUI/compile-sources" ] },
         { "path": "SettingsView.swift", "target-membership": [ "StationhouseUI/compile-sources" ] },
         { "path": "StationhouseTheme.swift", "target-membership": [ "StationhouseUI/compile-sources" ] },
         { "path": "StationhouseViewModel.swift", "target-membership": [ "StationhouseUI/compile-sources" ] },
@@ -96,6 +98,7 @@
         { "path": "OfflineTrackingTests.swift", "target-membership": [ "StationhouseKitTests/compile-sources" ] },
         { "path": "Phase7HistoryTests.swift", "target-membership": [ "StationhouseKitTests/compile-sources" ] },
         { "path": "Phase8ControlSecurityTests.swift", "target-membership": [ "StationhouseKitTests/compile-sources" ] },
+        { "path": "PollingPolicyTests.swift", "target-membership": [ "StationhouseKitTests/compile-sources" ] },
         { "path": "SiteTests.swift", "target-membership": [ "StationhouseKitTests/compile-sources" ] },
         { "path": "StatV2AdversarialTests.swift", "target-membership": [ "StationhouseKitTests/compile-sources" ] },
         { "path": "StationhouseStoreTests.swift", "target-membership": [ "StationhouseKitTests/compile-sources" ] },
@@ -117,7 +120,7 @@
       "children": [
         {
           "path": "<PRODUCTS>/StationhouseKit.framework",
-          "id": "F7812DC4E586438588D02606",
+          "id": "155C27E91B834A38A9933BBD",
           "type": "wrapper.framework",
           "index": false,
           "target-membership": [
@@ -129,7 +132,7 @@
           ],
         }, {
           "path": "<PRODUCTS>/StationhouseUI.framework",
-          "id": "8B74DFAD22C94FB8AC833861",
+          "id": "21E1C6996E154B0A90C4C232",
           "type": "wrapper.framework",
           "index": false,
           "target-membership": [
@@ -137,17 +140,17 @@
             "StationhouseUITests/frameworks",
           ],
         },
-        { "path": "<PRODUCTS>/StationhouseCollector", "id": "7BEC52F60DCF47AE85A704FB", "type": "compiled.mach-o.executable", "index": false },
-        { "path": "<PRODUCTS>/StationhouseApp", "id": "295AB21F0FEF4044882B7D85", "type": "compiled.mach-o.executable", "index": false },
-        { "path": "<PRODUCTS>/StationhouseKitTests.xctest", "id": "D1A4CB56511A4995BC8C414C", "type": "wrapper.cfbundle", "index": false },
-        { "path": "<PRODUCTS>/StationhouseUITests.xctest", "id": "39D387DC6E634699873626EE", "type": "wrapper.cfbundle", "index": false },
+        { "path": "<PRODUCTS>/StationhouseCollector", "id": "8EA8C3A76CC04147A88B4507", "type": "compiled.mach-o.executable", "index": false },
+        { "path": "<PRODUCTS>/StationhouseApp", "id": "278D66F710B74917BACD2E35", "type": "compiled.mach-o.executable", "index": false },
+        { "path": "<PRODUCTS>/StationhouseKitTests.xctest", "id": "C6EE9BF7ADCE4AAA9EAFAD08", "type": "wrapper.cfbundle", "index": false },
+        { "path": "<PRODUCTS>/StationhouseUITests.xctest", "id": "A7C1526C7EE4424EA22FB1DD", "type": "wrapper.cfbundle", "index": false },
       ],
     },
   ],
   "targets": [
     {
       "name": "StationhouseKit",
-      "id": "09B5F6AC2C864ED0B401BC44",
+      "id": "9A64CB2C3DE24A1597862BF7",
       "product": "Products/StationhouseKit.framework",
       "product-type": "framework",
       "build-phases": [
@@ -178,7 +181,7 @@
       },
     }, {
       "name": "StationhouseUI",
-      "id": "F9E9F1207DEE43E1A2A6C06D",
+      "id": "4CD8E77959FB4299B1AFAFB7",
       "product": "Products/StationhouseUI.framework",
       "product-type": "framework",
       "dependencies": [
@@ -212,7 +215,7 @@
       },
     }, {
       "name": "StationhouseCollector",
-      "id": "4946CA979A004C6195EE2926",
+      "id": "51C6CF26D929447091A1D0D9",
       "product": "Products/StationhouseCollector",
       "product-type": "tool",
       "dependencies": [
@@ -235,7 +238,7 @@
       },
     }, {
       "name": "StationhouseApp",
-      "id": "66F0DB5B46CA4BF4B53523BF",
+      "id": "F68F75C83FA94307AADF9E65",
       "product": "Products/StationhouseApp",
       "product-type": "tool",
       "dependencies": [
@@ -259,7 +262,7 @@
       },
     }, {
       "name": "StationhouseKitTests",
-      "id": "6943E3AD5AEB4391801EA98C",
+      "id": "3DE76E55F94E477C89A859FB",
       "product": "Products/StationhouseKitTests.xctest",
       "product-type": "bundle.unit-test",
       "dependencies": [
@@ -284,7 +287,7 @@
       },
     }, {
       "name": "StationhouseUITests",
-      "id": "3933FAA0FC934443BD528AE0",
+      "id": "505BAADEA4EA40F6921195F2",
       "product": "Products/StationhouseUITests.xctest",
       "product-type": "bundle.unit-test",
       "dependencies": [

@@ -89,6 +89,8 @@ public struct LiveProbeResult: Sendable {
     public var miioDevices: [MiIODeviceRecord]
     public var latencyMSByDeviceID: [String: Double]
     public var capturedAt: Date
+    public var lanCapturedAt: Date?
+    public var didRunLANDiscovery: Bool
 
     public init(
         tailscaleState: TailscalePollState? = nil,
@@ -98,7 +100,9 @@ public struct LiveProbeResult: Sendable {
         bonjourRecords: [MDNSServiceRecord] = [],
         miioDevices: [MiIODeviceRecord] = [],
         latencyMSByDeviceID: [String: Double] = [:],
-        capturedAt: Date = Date()
+        capturedAt: Date = Date(),
+        lanCapturedAt: Date? = nil,
+        didRunLANDiscovery: Bool = true
     ) {
         self.tailscaleState = tailscaleState
         self.aiStatuses = aiStatuses
@@ -108,6 +112,8 @@ public struct LiveProbeResult: Sendable {
         self.miioDevices = miioDevices
         self.latencyMSByDeviceID = latencyMSByDeviceID
         self.capturedAt = capturedAt
+        self.lanCapturedAt = lanCapturedAt
+        self.didRunLANDiscovery = didRunLANDiscovery
     }
 }
 
@@ -125,6 +131,11 @@ public actor LiveDataProvider {
     private let tailscaleService: TailscaleService?
     private let aiProbe: LocalAIProbe
     private var peerProbeBackoff: [String: (failures: Int, nextAllowed: Date)] = [:]
+    private var lastLANDiscoveryAt: Date? = nil
+    private var lastARPEntries: [ARPEntry] = []
+    private var lastBonjourRecords: [MDNSServiceRecord] = []
+    private var lastMiIODevices: [MiIODeviceRecord] = []
+    private var lastLatenciesByDeviceID: [String: Double] = [:]
 
     public init(http: any HTTPFetching = URLSessionHTTPFetcher()) {
         self.http = http
@@ -189,15 +200,28 @@ public actor LiveDataProvider {
     public func probe(
         aiEndpoints: [LocalAIEndpoint] = LiveDataProvider.defaultLocalAIEndpoints,
         telemetryURLs: [String: URL] = [:],
+        forceLANDiscovery: Bool = true,
+        lanDiscoveryInterval: TimeInterval = 60,
         at now: Date = Date()
     ) async -> LiveProbeResult {
+        let runLAN = PollingPolicy.shouldRunLANDiscovery(
+            lastRun: lastLANDiscoveryAt,
+            now: now,
+            interval: lanDiscoveryInterval,
+            force: forceLANDiscovery
+        )
+
         async let tsTask: TailscalePollState? = {
             if let tailscaleService { return await tailscaleService.poll(at: now) }
             return nil
         }()
-        async let bonjourTask = DeepLANProbe.browseBonjour(timeoutSeconds: 1.4)
-        async let miioTask = DeepLANProbe.discoverMiIODevices(timeoutSeconds: 0.8)
-        var arpEntries = DeepLANProbe.readARPTable()
+        async let bonjourTask: [MDNSServiceRecord] = runLAN
+            ? DeepLANProbe.browseBonjour(timeoutSeconds: 1.4)
+            : lastBonjourRecords
+        async let miioTask: [MiIODeviceRecord] = runLAN
+            ? DeepLANProbe.discoverMiIODevices(timeoutSeconds: 0.8)
+            : lastMiIODevices
+        var arpEntries = runLAN ? DeepLANProbe.readARPTable() : lastARPEntries
 
         let tsState = await tsTask
 
@@ -323,42 +347,55 @@ public actor LiveDataProvider {
                 return (rank0, $0.name) < (rank1, $1.name)
             }
 
-        // Concurrent bounded reverse DNS on up to 16 ARP entries
-        let dnsSlice = Array(arpEntries.prefix(16).enumerated())
-        let resolvedDNS: [Int: String] = await withTaskGroup(of: (Int, String?).self) { group in
-            for (idx, entry) in dnsSlice {
-                group.addTask { (idx, DeepLANProbe.reverseDNS(ip: entry.ipAddress)) }
-            }
-            var out: [Int: String] = [:]
-            for await (idx, name) in group {
-                if let name { out[idx] = name }
-            }
-            return out
-        }
-        for (idx, name) in resolvedDNS {
-            arpEntries[idx].hostname = name
-        }
-
-        // Concurrent bounded TCP RTT probe on up to 10 discovered LAN hosts
-        let rttSlice = Array(arpEntries.prefix(10))
-        let latencies: [String: Double] = await withTaskGroup(of: (String, Double?).self) { group in
-            for entry in rttSlice {
-                group.addTask {
-                    if let rtt = await DeepLANProbe.measureTCPLatencyMS(host: entry.ipAddress, port: 80, timeoutSeconds: 0.25) {
-                        return ("arp-\(entry.macAddress)", rtt)
-                    } else if let rtt = await DeepLANProbe.measureTCPLatencyMS(host: entry.ipAddress, port: 443, timeoutSeconds: 0.25) {
-                        return ("arp-\(entry.macAddress)", rtt)
-                    } else if let rtt = await DeepLANProbe.measureTCPLatencyMS(host: entry.ipAddress, port: 22, timeoutSeconds: 0.25) {
-                        return ("arp-\(entry.macAddress)", rtt)
-                    }
-                    return ("arp-\(entry.macAddress)", nil)
+        let latencies: [String: Double]
+        let lanTimestamp: Date?
+        if runLAN {
+            // Concurrent bounded reverse DNS on up to 16 ARP entries
+            let dnsSlice = Array(arpEntries.prefix(16).enumerated())
+            let resolvedDNS: [Int: String] = await withTaskGroup(of: (Int, String?).self) { group in
+                for (idx, entry) in dnsSlice {
+                    group.addTask { (idx, DeepLANProbe.reverseDNS(ip: entry.ipAddress)) }
                 }
+                var out: [Int: String] = [:]
+                for await (idx, name) in group {
+                    if let name { out[idx] = name }
+                }
+                return out
             }
-            var out: [String: Double] = [:]
-            for await (id, rtt) in group {
-                if let rtt { out[id] = rtt }
+            for (idx, name) in resolvedDNS {
+                arpEntries[idx].hostname = name
             }
-            return out
+
+            // Concurrent bounded TCP RTT probe on up to 10 discovered LAN hosts
+            let rttSlice = Array(arpEntries.prefix(10))
+            latencies = await withTaskGroup(of: (String, Double?).self) { group in
+                for entry in rttSlice {
+                    group.addTask {
+                        if let rtt = await DeepLANProbe.measureTCPLatencyMS(host: entry.ipAddress, port: 80, timeoutSeconds: 0.25) {
+                            return ("arp-\(entry.macAddress)", rtt)
+                        } else if let rtt = await DeepLANProbe.measureTCPLatencyMS(host: entry.ipAddress, port: 443, timeoutSeconds: 0.25) {
+                            return ("arp-\(entry.macAddress)", rtt)
+                        } else if let rtt = await DeepLANProbe.measureTCPLatencyMS(host: entry.ipAddress, port: 22, timeoutSeconds: 0.25) {
+                            return ("arp-\(entry.macAddress)", rtt)
+                        }
+                        return ("arp-\(entry.macAddress)", nil)
+                    }
+                }
+                var out: [String: Double] = [:]
+                for await (id, rtt) in group {
+                    if let rtt { out[id] = rtt }
+                }
+                return out
+            }
+            lastLANDiscoveryAt = now
+            lastARPEntries = arpEntries
+            lastBonjourRecords = bonjourRecords
+            lastMiIODevices = miioDevices
+            lastLatenciesByDeviceID = latencies
+            lanTimestamp = now
+        } else {
+            latencies = lastLatenciesByDeviceID
+            lanTimestamp = lastLANDiscoveryAt
         }
 
         return LiveProbeResult(
@@ -369,7 +406,9 @@ public actor LiveDataProvider {
             bonjourRecords: bonjourRecords,
             miioDevices: miioDevices,
             latencyMSByDeviceID: latencies,
-            capturedAt: now
+            capturedAt: now,
+            lanCapturedAt: lanTimestamp,
+            didRunLANDiscovery: runLAN
         )
     }
 

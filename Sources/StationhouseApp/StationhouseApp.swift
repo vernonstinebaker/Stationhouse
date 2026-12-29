@@ -5,6 +5,7 @@ import StationhouseUI
 @main
 struct StationhouseApp: App {
     @State private var viewModel: StationhouseViewModel
+    @Environment(\.scenePhase) private var scenePhase
 
     init() {
         let args = CommandLine.arguments
@@ -32,6 +33,9 @@ struct StationhouseApp: App {
                 .tint(StationhousePalette.accent)
                 .task {
                     viewModel.startLivePolling()
+                }
+                .onChange(of: scenePhase) { _, newPhase in
+                    viewModel.setAppActive(newPhase == .active)
                 }
         }
         #if os(macOS)
