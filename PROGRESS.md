@@ -51,3 +51,12 @@
 - Red-team audit logged in `REDTEAM.md` and fixed: collector 2s socket timeouts (`SO_RCVTIMEO`/`SO_SNDTIMEO`), ARP `sysctl` strict bounds checks, OUI typo `"FC ECDA"` -> `"FCECDA"` + expanded vendor table, bounded `AuthenticatedControlExecutor.auditLog` (500 FIFO), and concurrent `refresh()` guard.
 - Expanded tests across `StationhouseKitTests` (127 test functions) and new `StationhouseUITests` (11 test functions), pushing `StationhouseKit` line coverage from **91.01% → 97.27%** (region 80.74% → 90.53%, function 82.35% → 90.72%).
 - Refreshed screenshots, regenerated `Stationhouse.xcodeproj`, rebuilt `Stationhouse.app`, and redeployed to both Macs.
+
+## 2026-12-29 — Live deduplication, RAOP/SMB parsing, artwork priority, site filter & top-pill nav
+- Added `DeviceDeduplicator.parseBonjourInstanceName(_:)` stripping `<12-hex-MAC>@` RAOP prefixes and trailing `(SMB)`/`(AFP)`/`(2)` suffixes; fixed `kindSpecificity` so real OS/hardware kinds beat service-inferred `.mediaPlayer`/`.smartHome` fallbacks.
+- Updated `DeepLANProbe.kindFromServices(_:instanceName:)` so generic `_airplay._tcp`/`_raop._tcp` return `.mediaPlayer` instead of impersonating Apple TVs or HomePods.
+- Updated `DeviceArtworkMatcher` for `mini` (`.computer`/macOS), `tnas`, `tvos`, and `homepod sensor`.
+- Fixed `StationhouseViewModel.scopedDevices` so merged LAN+Tailscale devices appear under both `Home LAN` (`site-local`) and `Tailnet` (`site-tailnet`), and kept `topPillStrip` visible across `Devices / Agents / Activity / Local AI` (with a `← Back to Devices` pill on Settings).
+- Verified live on `store.json` (67 → 62 devices): 0 fake HomePods, 0 Macs misclassified as Apple TVs, 1 merged TerraMaster NAS, 1 `HomePodSensor` classified as `sensor`.
+- Tests: 143 test functions passing (131 `StationhouseKitTests` + 12 `StationhouseUITests`), **97.18% line coverage** on `StationhouseKit`.
+- Deployed and verified on both Macs (`PID 55555` local, `PID 75529` `vdsmacbookair`).

@@ -149,8 +149,10 @@ public final class StationhouseViewModel {
             if self.sites.isEmpty {
                 self.sites = [
                     Site(id: "site-tailnet", name: "Tailnet", kind: .tailnet, connectivity: .offline, sortOrder: 0),
-                    Site(id: "site-local", name: "This Mac", kind: .home, connectivity: .online, lastSeen: now, sortOrder: 1)
+                    Site(id: "site-local", name: "Home LAN", kind: .home, connectivity: .online, lastSeen: now, sortOrder: 1)
                 ]
+            } else if let idx = self.sites.firstIndex(where: { $0.id == "site-local" && $0.name == "This Mac" }) {
+                self.sites[idx].name = "Home LAN"
             }
         }
     }
@@ -184,6 +186,9 @@ public final class StationhouseViewModel {
     public var scopedDevices: [DeviceNode] {
         if isEmptyStateForced { return [] }
         if let selectedSiteID {
+            if selectedSiteID == "site-tailnet" {
+                return devices.filter { ($0.siteID == "site-tailnet" || $0.capabilities.contains(.tailscalePeer)) && $0.isVisible }
+            }
             return devices.filter { $0.siteID == selectedSiteID && $0.isVisible }
         }
         return devices.filter(\.isVisible)
@@ -355,19 +360,40 @@ public final class StationhouseViewModel {
             ))
         }
 
-        // 3. Live Bonjour / mDNS discovered services
-        var bonjourByName: [String: [String]] = [:]
-        for rec in result.bonjourRecords {
-            bonjourByName[rec.name, default: []].append(rec.serviceType)
+        // 3. Live Bonjour / mDNS discovered services (strip RAOP `<MAC>@` and `(SMB)` suffixes first)
+        struct BonjourGroup {
+            var displayName: String
+            var services: Set<String> = []
+            var macs: Set<String> = []
         }
-        for (name, services) in bonjourByName.sorted(by: { $0.key < $1.key }) {
-            let kind = DeepLANProbe.kindFromServices(services)
-            let cleanServices = services.prefix(2).map { $0.replacingOccurrences(of: "._tcp", with: "").replacingOccurrences(of: "_", with: "") }.joined(separator: ", ")
+        var bonjourGroups: [String: BonjourGroup] = [:]
+        for rec in result.bonjourRecords {
+            let parsed = DeviceDeduplicator.parseBonjourInstanceName(rec.name)
+            let key = DeviceDeduplicator.canonicalHostname(parsed.cleanName) ?? parsed.cleanName.lowercased()
+            guard !key.isEmpty else { continue }
+            var group = bonjourGroups[key] ?? BonjourGroup(displayName: parsed.cleanName)
+            if group.displayName.count < parsed.cleanName.count && !parsed.cleanName.contains("(") {
+                group.displayName = parsed.cleanName
+            }
+            group.services.insert(rec.serviceType)
+            if let mac = parsed.embeddedMAC { group.macs.insert(mac) }
+            bonjourGroups[key] = group
+        }
+        for key in bonjourGroups.keys.sorted() {
+            guard let group = bonjourGroups[key] else { continue }
+            let services = Array(group.services).sorted()
+            let kind = DeepLANProbe.kindFromServices(services, instanceName: group.displayName)
+            let cleanServices = services.prefix(3).map {
+                $0.replacingOccurrences(of: "._tcp", with: "")
+                    .replacingOccurrences(of: "._udp", with: "")
+                    .replacingOccurrences(of: "_", with: "")
+            }.joined(separator: ", ")
             observations.append(DiscoveryObservation(
-                stableID: "mdns-\(name.lowercased())",
+                stableID: "mdns-\(key)",
                 siteID: "site-local",
-                name: name,
-                hostnames: [name],
+                name: group.displayName,
+                hostnames: [group.displayName],
+                macAddresses: Array(group.macs).sorted(),
                 mdnsServices: services,
                 hardware: "Bonjour · \(cleanServices)",
                 kind: kind,
@@ -405,6 +431,9 @@ public final class StationhouseViewModel {
 
         if !merged.isEmpty {
             devices = merged
+            if let siteID = selectedSiteID, scopedDevices.isEmpty {
+                selectedSiteID = nil
+            }
         }
         activityEvents = activityLog.events.reversed()
         persist()

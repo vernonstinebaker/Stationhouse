@@ -70,12 +70,59 @@ public struct DiscoveryObservation: Sendable, Equatable {
 /// protocols (wired Ethernet, Wi-Fi, Bonjour/mDNS, Tailscale, telemetry, and
 /// Local AI) using transitive union-find matching on stable identity keys.
 public enum DeviceDeduplicator {
+    /// Parses a Bonjour/mDNS instance name to extract any `<12-hex-MAC>@` prefix
+    /// (used by `_raop._tcp` AirPlay Audio) and strip trailing service/collision
+    /// parentheticals such as `(SMB)`, `(AFP)`, `(HTTP)`, or `(2)`.
+    public static func parseBonjourInstanceName(_ raw: String) -> (cleanName: String, embeddedMAC: String?) {
+        var name = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        var embeddedMAC: String? = nil
+
+        if let atIdx = name.firstIndex(of: "@") {
+            let prefix = String(name[..<atIdx])
+            let macHex = prefix.lowercased().filter { $0.isHexDigit }
+            if prefix.count == 12 && macHex.count == 12 && macHex != "ffffffffffff" && macHex != "000000000000" {
+                var formatted = ""
+                let chars = Array(macHex)
+                for i in stride(from: 0, to: 12, by: 2) {
+                    if !formatted.isEmpty { formatted.append(":") }
+                    formatted.append(chars[i])
+                    formatted.append(chars[i + 1])
+                }
+                embeddedMAC = formatted
+                name = String(name[name.index(after: atIdx)...]).trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+        }
+
+        // Strip trailing parenthetical service labels or numeric collision suffixes
+        let stripSuffixes = ["(smb)", "(afp)", "(http)", "(https)", "(airplay)", "(ssh)", "(time machine)", "(printer)", "(ipp)"]
+        var changed = true
+        while changed {
+            changed = false
+            let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+            let lowered = trimmed.lowercased()
+            for suffix in stripSuffixes where lowered.hasSuffix(suffix) {
+                name = String(trimmed.dropLast(suffix.count)).trimmingCharacters(in: .whitespacesAndNewlines)
+                changed = true
+                break
+            }
+            if !changed, let open = trimmed.lastIndex(of: "("), trimmed.hasSuffix(")") {
+                let inside = trimmed[trimmed.index(after: open)..<trimmed.index(before: trimmed.endIndex)]
+                if !inside.isEmpty && inside.allSatisfy(\.isNumber) {
+                    name = String(trimmed[..<open]).trimmingCharacters(in: .whitespacesAndNewlines)
+                    changed = true
+                }
+            }
+        }
+
+        return (name.trimmingCharacters(in: .whitespacesAndNewlines), embeddedMAC)
+    }
+
     /// Normalizes a hostname or Bonjour instance name for cross-protocol matching.
-    /// Strips `.local`, `.lan`, `.home`, `.home.arpa`, `.example.invalid`, `.invalid`,
-    /// `.ts.net` (taking the first DNS label), trailing dots, and punctuation/whitespace
-    /// so `"Desk Mini"`, `"desk-mini.local."`, and `"desk-mini.example.ts.net"` match.
+    /// Strips `<MAC>@` RAOP prefixes, `(SMB)` service suffixes, `.local`, `.lan`,
+    /// `.home`, `.home.arpa`, `.example.invalid`, `.invalid`, `.ts.net`, trailing
+    /// dots, and punctuation/whitespace.
     public static func canonicalHostname(_ raw: String) -> String? {
-        var s = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        var s = parseBonjourInstanceName(raw).cleanName.lowercased()
         while s.hasSuffix(".") { s.removeLast() }
         let suffixes = [".local", ".lan", ".home", ".home.arpa", ".example.invalid", ".invalid"]
         for suffix in suffixes where s.hasSuffix(suffix) {
@@ -238,9 +285,13 @@ public enum DeviceDeduplicator {
             name: bestName
         )
 
+        // Prefer local LAN siteID when merged across Tailscale + LAN so local devices
+        // remain visible in Home LAN while `.tailscalePeer` keeps them visible in Tailnet.
+        let resolvedSiteID = group.contains(where: { $0.siteID == "site-local" }) ? "site-local" : primary.siteID
+
         var node = DeviceNode(
             id: primary.stableID,
-            siteID: primary.siteID,
+            siteID: resolvedSiteID,
             parentID: parentID,
             name: bestName,
             hardware: hardwareParts.isEmpty ? nil : hardwareParts.joined(separator: " · "),
@@ -274,11 +325,10 @@ public enum DeviceDeduplicator {
         switch kind {
         case .unknown: 0
         case .hub: 1
-        case .smartHome: 2
-        case .computer: 3
-        case .server, .singleBoardComputer, .phone, .tablet, .nas, .router, .accessPoint,
-             .bluetoothController, .appleTV, .homePod, .smartSpeaker, .mediaPlayer,
-             .light, .sensor, .appliance: 4
+        case .mediaPlayer, .smartHome: 2
+        case .appleTV, .homePod, .smartSpeaker: 3
+        case .computer, .server, .singleBoardComputer, .phone, .tablet, .nas, .router, .accessPoint,
+             .bluetoothController, .light, .sensor, .appliance: 5
         }
     }
 

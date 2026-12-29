@@ -45,6 +45,16 @@ public enum DeviceArtworkMatcher {
     public static func profile(name: String, hardware: String?, kind: DeviceKind) -> DeviceArtworkProfile {
         let combined = "\(name) \(hardware ?? "")".lowercased()
 
+        // Explicit mobile / tablet / media hardware first
+        if combined.contains("ipad") { return .ipad }
+        if combined.contains("iphone") { return .iphone }
+        if combined.contains("homepod") {
+            return (combined.contains("sensor") && kind == .sensor) ? .climateSensor : .homePodMini
+        }
+        if combined.contains("apple tv") || combined.contains("appletv") || combined.contains("tvos") {
+            return .appleTV
+        }
+
         // Specific Apple computers
         if combined.contains("macbook air") || combined.contains("macbookair") || combined.contains("travel-air") || combined.contains("travel air") || combined.contains("mba") {
             return .macBookAir
@@ -52,10 +62,10 @@ public enum DeviceArtworkMatcher {
         if combined.contains("macbook") || combined.contains("mbp") {
             return .macBookPro
         }
-        if combined.contains("mac studio") || combined.contains("macstudio") {
+        if combined.contains("mac studio") || combined.contains("macstudio") || (combined.contains("studio") && kind == .computer) {
             return .macStudio
         }
-        if combined.contains("mac mini") || combined.contains("macmini") || combined.contains("desk mini") || combined.contains("desk-mini") {
+        if combined.contains("mac mini") || combined.contains("macmini") || combined.contains("desk mini") || combined.contains("desk-mini") || (combined.contains("mini") && (kind == .computer || combined.contains("macos"))) {
             return .macMini
         }
         if combined.contains("imac") {
@@ -77,7 +87,7 @@ public enum DeviceArtworkMatcher {
         }
 
         // Specific storage / NAS
-        if combined.contains("terramaster") || combined.contains("terra") {
+        if combined.contains("terramaster") || combined.contains("terra") || combined.contains("tnas") {
             return .terraMasterNAS
         }
         if combined.contains("synology") || combined.contains("qnap") || combined.contains("unraid") {

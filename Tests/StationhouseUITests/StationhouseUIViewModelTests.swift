@@ -130,17 +130,47 @@ struct StationhouseUIViewModelTests {
     }
 
     @Test(arguments: [
-        (["_sparkesp32._tcp"], DeviceKind.server),
-        (["_airplay._tcp"], DeviceKind.appleTV),
-        (["_raop._tcp"], DeviceKind.homePod),
-        (["_hap._tcp"], DeviceKind.smartHome),
-        (["_matter._tcp"], DeviceKind.smartHome),
-        (["_miio._udp"], DeviceKind.bluetoothController),
-        (["_smb._tcp"], DeviceKind.nas),
-        (["_ipp._tcp"], DeviceKind.hub),
-        (["_http._tcp"], DeviceKind.unknown)
+        (["_sparkesp32._tcp"], "", DeviceKind.server),
+        (["_airplay._tcp"], "", DeviceKind.mediaPlayer),
+        (["_raop._tcp"], "", DeviceKind.mediaPlayer),
+        (["_raop._tcp"], "Kitchen HomePod", DeviceKind.homePod),
+        (["_airplay._tcp"], "Master Bedroom Apple TV", DeviceKind.appleTV),
+        (["_airplay._tcp"], "Office Mini", DeviceKind.computer),
+        (["_hap._tcp"], "HomePodSensor 1234", DeviceKind.sensor),
+        (["_hap._tcp"], "", DeviceKind.smartHome),
+        (["_matter._tcp"], "", DeviceKind.smartHome),
+        (["_miio._udp"], "", DeviceKind.bluetoothController),
+        (["_smb._tcp"], "", DeviceKind.nas),
+        (["_ipp._tcp"], "", DeviceKind.hub),
+        (["_http._tcp"], "", DeviceKind.unknown)
     ])
-    func deepLANProbeKindFromServices(services: [String], expected: DeviceKind) {
-        #expect(DeepLANProbe.kindFromServices(services) == expected)
+    func deepLANProbeKindFromServices(services: [String], name: String, expected: DeviceKind) {
+        #expect(DeepLANProbe.kindFromServices(services, instanceName: name) == expected)
+    }
+
+    @Test func mergedLocalAndTailscaleDeviceVisibleUnderBothSites() {
+        let vm = StationhouseViewModel(loadDemoFixtures: false)
+        vm.devices = [
+            DeviceNode(
+                id: "ts-local-mac",
+                siteID: "site-local",
+                name: "home-mini",
+                hardware: "macOS · Direct · Tailscale + LAN + Bonjour",
+                kind: .computer,
+                autoCategory: DeviceCategory.computers.id,
+                reachability: .online,
+                isTrackWhenOffline: true,
+                capabilities: [.tailscalePeer]
+            )
+        ]
+
+        vm.selectedSiteID = "site-local"
+        #expect(vm.scopedDevices.count == 1)
+
+        vm.selectedSiteID = "site-tailnet"
+        #expect(vm.scopedDevices.count == 1)
+
+        vm.selectedSiteID = nil
+        #expect(vm.scopedDevices.count == 1)
     }
 }

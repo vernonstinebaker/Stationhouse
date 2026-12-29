@@ -216,16 +216,28 @@ public enum DeepLANProbe {
         return nil
     }
 
-    /// Infers a coarse `DeviceKind` from Bonjour service types.
-    public static func kindFromServices(_ services: [String]) -> DeviceKind {
+    /// Infers a coarse `DeviceKind` from Bonjour service types and the cleaned
+    /// instance name. Avoids misclassifying macOS AirPlay receivers as Apple TVs
+    /// or generic RAOP audio endpoints as HomePods.
+    public static func kindFromServices(_ services: [String], instanceName: String = "") -> DeviceKind {
+        let lower = instanceName.lowercased()
+        if lower.contains("homepod") {
+            return lower.contains("sensor") ? .sensor : .homePod
+        }
+        if lower.contains("apple tv") || lower.contains("appletv") {
+            return .appleTV
+        }
+        if lower.contains("macbook") || lower.contains("imac") || lower.contains("mac mini") || lower.contains("mac studio") || lower.contains("mini") {
+            return .computer
+        }
+
         let set = Set(services.map { $0.lowercased() })
         if set.contains("_sparkesp32._tcp") { return .server }
-        if set.contains("_airplay._tcp") { return .appleTV }
-        if set.contains("_raop._tcp") { return .homePod }
+        if set.contains("_smb._tcp") || set.contains("_afpovertcp._tcp") { return .nas }
         if set.contains("_hap._tcp") || set.contains("_matter._tcp") { return .smartHome }
         if set.contains("_miio._udp") { return .bluetoothController }
-        if set.contains("_smb._tcp") || set.contains("_afpovertcp._tcp") { return .nas }
         if set.contains("_ipp._tcp") || set.contains("_printer._tcp") { return .hub }
+        if set.contains("_airplay._tcp") || set.contains("_raop._tcp") { return .mediaPlayer }
         return .unknown
     }
 

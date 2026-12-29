@@ -270,4 +270,111 @@ struct DeviceDeduplicatorTests {
         let status = try TailscaleStatus.decode(from: Data(json.utf8))
         #expect(status.selfPeer.tailscaleIPs == ["198.51.100.1", "2001:db8::1"])
     }
+
+    @Test(arguments: [
+        ("1206a2005702@Living Room", "Living Room", "12:06:a2:00:57:02"),
+        ("AABBCCDDEEFF@Kitchen HomePod", "Kitchen HomePod", "aa:bb:cc:dd:ee:ff"),
+        ("TNAS(SMB)", "TNAS", nil),
+        ("Media Box (AFP)", "Media Box", nil),
+        ("Office Mac (2)", "Office Mac", nil),
+        ("Desk Mini (SMB) (2)", "Desk Mini", nil),
+        ("Living Room TV", "Living Room TV", nil)
+    ])
+    func parseBonjourInstanceNameExtractsMACAndStripsSuffixes(raw: String, expectedName: String, expectedMAC: String?) {
+        let parsed = DeviceDeduplicator.parseBonjourInstanceName(raw)
+        #expect(parsed.cleanName == expectedName)
+        #expect(parsed.embeddedMAC == expectedMAC)
+    }
+
+    @Test func macAdvertisingAirPlayAndRAOPStaysComputerAndMacMini() {
+        let ts = DiscoveryObservation(
+            stableID: "ts-desk-mini",
+            siteID: "site-tailnet",
+            name: "desk-mini",
+            hostnames: ["desk-mini", "desk-mini.example.ts.net"],
+            ipAddresses: ["198.51.100.10"],
+            hardware: "macOS · Direct",
+            operatingSystem: "macOS",
+            kind: .computer,
+            reachability: .online,
+            capabilities: [.tailscalePeer],
+            source: "tailscale",
+            isSelfHost: true
+        )
+        let airplay = DiscoveryObservation(
+            stableID: "mdns-deskmini",
+            siteID: "site-local",
+            name: "desk-mini",
+            hostnames: ["desk-mini"],
+            mdnsServices: ["_airplay._tcp", "_raop._tcp"],
+            kind: .mediaPlayer,
+            reachability: .online,
+            source: "mdns"
+        )
+        let raop = DiscoveryObservation(
+            stableID: "mdns-raop-desk",
+            siteID: "site-local",
+            name: "aabbccddeeff@desk-mini",
+            hostnames: ["desk-mini"],
+            macAddresses: ["aa:bb:cc:dd:ee:ff"],
+            mdnsServices: ["_raop._tcp"],
+            kind: .mediaPlayer,
+            reachability: .online,
+            source: "mdns"
+        )
+        let arp = DiscoveryObservation(
+            stableID: "arp-aa:bb:cc:dd:ee:ff",
+            siteID: "site-local",
+            name: "LAN Host .10",
+            ipAddresses: ["192.0.2.10"],
+            macAddresses: ["aa:bb:cc:dd:ee:ff"],
+            kind: .hub,
+            reachability: .online,
+            source: "arp"
+        )
+
+        let merged = DeviceDeduplicator.merge(observations: [airplay, raop, arp, ts])
+        #expect(merged.count == 1)
+        let node = merged[0]
+        #expect(node.kind == .computer)
+        #expect(node.effectiveCategory == DeviceCategory.computers.id)
+        #expect(node.siteID == "site-local")
+        #expect(node.capabilities.contains(.tailscalePeer))
+        #expect(DeviceArtworkMatcher.profile(for: node) == .macMini)
+    }
+
+    @Test func tnasAndSMBMergeIntoSingleTerraMasterNAS() {
+        let ts = DiscoveryObservation(
+            stableID: "ts-tnas",
+            siteID: "site-tailnet",
+            name: "TNAS",
+            hostnames: ["TNAS"],
+            kind: .nas,
+            reachability: .online,
+            capabilities: [.tailscalePeer],
+            source: "tailscale"
+        )
+        let smb = DiscoveryObservation(
+            stableID: "mdns-tnas",
+            siteID: "site-local",
+            name: "TNAS(SMB)",
+            hostnames: ["TNAS(SMB)"],
+            mdnsServices: ["_smb._tcp"],
+            kind: .nas,
+            reachability: .online,
+            source: "mdns"
+        )
+        let merged = DeviceDeduplicator.merge(observations: [ts, smb])
+        #expect(merged.count == 1)
+        #expect(DeviceArtworkMatcher.profile(for: merged[0]) == .terraMasterNAS)
+    }
+
+    @Test func computerBeatsAirPlayMediaPlayerSpecificity() {
+        let computer = DiscoveryObservation(stableID: "c1", siteID: "site-tailnet", name: "work-laptop", kind: .computer, reachability: .online, source: "tailscale")
+        let media = DiscoveryObservation(stableID: "m1", siteID: "site-local", name: "work-laptop", mdnsServices: ["_airplay._tcp"], kind: .mediaPlayer, reachability: .online, source: "mdns")
+        let merged = DeviceDeduplicator.merge(observations: [media, computer])
+        #expect(merged.count == 1)
+        #expect(merged[0].kind == .computer)
+        #expect(merged[0].effectiveCategory == DeviceCategory.computers.id)
+    }
 }
