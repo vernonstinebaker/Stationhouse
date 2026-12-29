@@ -5,39 +5,73 @@ import StationhouseKit
 /// Reads live `tailscale status --json` using the installed Tailscale CLI.
 /// Never modifies Tailscale state or sends network writes.
 public struct LocalTailscaleCLIProvider: TailscaleStatusProviding, Sendable {
-    public init() {}
+    public let timeoutSeconds: TimeInterval
+
+    public init(timeoutSeconds: TimeInterval = 5.0) {
+        self.timeoutSeconds = max(0.5, timeoutSeconds)
+    }
 
     public func fetchStatusJSON() async throws -> Data {
         let candidates = [
             "/Applications/Tailscale.app/Contents/MacOS/tailscale",
             "/Applications/Tailscale.app/Contents/MacOS/Tailscale",
             "/opt/homebrew/bin/tailscale",
-            "/usr/local/bin/tailscale"
+            "/usr/local/bin/tailscale",
+            "/usr/bin/tailscale"
         ]
         guard let binary = candidates.first(where: { FileManager.default.isExecutableFile(atPath: $0) }) else {
             throw TailscaleError.binaryUnavailable
         }
 
+        let timeout = timeoutSeconds
         return try await withCheckedThrowingContinuation { continuation in
             DispatchQueue.global(qos: .userInitiated).async {
                 let process = Process()
                 process.executableURL = URL(fileURLWithPath: binary)
                 process.arguments = ["status", "--json"]
                 let stdout = Pipe()
-                let stderr = Pipe()
                 process.standardOutput = stdout
-                process.standardError = stderr
+                process.standardError = FileHandle.nullDevice
+
+                final class OnceFlag: @unchecked Sendable {
+                    let lock = NSLock()
+                    var fired = false
+                    func claim() -> Bool {
+                        lock.withLock {
+                            if fired { return false }
+                            fired = true
+                            return true
+                        }
+                    }
+                }
+                let once = OnceFlag()
+                let timer = DispatchSource.makeTimerSource(queue: DispatchQueue.global(qos: .utility))
+                timer.schedule(deadline: .now() + timeout)
+                timer.setEventHandler {
+                    if process.isRunning { process.terminate() }
+                    if once.claim() {
+                        continuation.resume(throwing: TailscaleError.commandFailed(-1))
+                    }
+                }
+                timer.resume()
+
                 do {
                     try process.run()
                     let data = stdout.fileHandleForReading.readDataToEndOfFile()
                     process.waitUntilExit()
-                    guard process.terminationStatus == 0 else {
-                        continuation.resume(throwing: TailscaleError.commandFailed(process.terminationStatus))
-                        return
+                    timer.cancel()
+                    if once.claim() {
+                        guard process.terminationStatus == 0 else {
+                            continuation.resume(throwing: TailscaleError.commandFailed(process.terminationStatus))
+                            return
+                        }
+                        continuation.resume(returning: data)
                     }
-                    continuation.resume(returning: data)
                 } catch {
-                    continuation.resume(throwing: TailscaleError.binaryUnavailable)
+                    timer.cancel()
+                    if once.claim() {
+                        continuation.resume(throwing: TailscaleError.binaryUnavailable)
+                    }
                 }
             }
         }

@@ -236,4 +236,18 @@ struct AuditP0Tests {
         #expect(merged[0].autoCategory == DeviceCategory.home.id)
         #expect(merged[0].effectiveCategory == DeviceCategory.home.id)
     }
+
+    @Test func collectorAPIBearerAuthProtectsSnapshotAndHistoryButAllowsHealth() {
+        let api = CollectorAPI(
+            snapshotProvider: { SiteSnapshot(siteID: "s1", capturedAt: t0, devices: []) },
+            historyProvider: { [] },
+            bearerToken: "synthetic-test-token"
+        )
+        #expect(api.handle(method: "GET", path: "/health").statusCode == 200)
+        #expect(api.handle(method: "GET", path: "/snapshot").statusCode == 401)
+        #expect(api.handle(method: "GET", path: "/snapshot", authorizationHeader: "Bearer wrong").statusCode == 401)
+        #expect(api.handle(method: "GET", path: "/snapshot", authorizationHeader: "Bearer synthetic-test-token").statusCode == 200)
+        #expect(api.handle(method: "GET", path: "/history", authorizationHeader: "Bearer synthetic-test-token").statusCode == 200)
+        #expect(api.handle(method: "POST", path: "/snapshot", authorizationHeader: "Bearer synthetic-test-token").statusCode == 405)
+    }
 }
