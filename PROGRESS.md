@@ -37,3 +37,10 @@
 - Generated Xcode 27 JSON `Stationhouse.xcodeproj` via `swiftpm2xcproj` + `xcprojformatter --update`, `Config/Signing.xcconfig`, gitignored `Config/Local.xcconfig` symlink, and `scripts/inject_git_version.sh`.
 - Completed 5 visual & functional QA rounds across all screens and states.
 - Verified: `swift test` green (86 tests in 13 suites), macOS Release `xcodebuild` SUCCEEDED, iOS Simulator `xcodebuild` SUCCEEDED, privacy scan CLEAN.
+
+## 2026-12-29 — Live read-only probing, app bundle script, and dual-Mac verification
+- Added `LiveDataProvider.swift` (`LocalTailscaleCLIProvider` reading `tailscale status --json`, `LocalAIProbe` probing `http://127.0.0.1:5801`, `11434`, `8080` metadata-only, optional `GET /stat?v=2` telemetry URLs).
+- Switched `StationhouseApp` default launch to **Live · Read-Only** mode with `DiskStoreFile` persistence (`~/Library/Application Support/Stationhouse/store.json`); synthetic golden fixtures stay behind `--demo` / `--snapshot-dir`.
+- Added `scripts/build_app_bundle.sh` (embeds frameworks, `AppIcon.icns`, version stamp, verifies `codesign --verify --deep --strict`).
+- Verified launching and running cleanly on both this Mac (`Mac16,11`, macOS 27.4) and `vdsmacbookair` (macOS 27.4, arm64) with zero crashes.
+- Updated `README.md` and `NEEDS_HUMAN.md`.

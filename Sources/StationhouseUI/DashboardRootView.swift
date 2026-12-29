@@ -136,9 +136,9 @@ public struct DashboardRootView: View {
                 VStack(alignment: .leading, spacing: 0) {
                     Text("Stationhouse")
                         .font(.system(size: 14, weight: .bold, design: .rounded))
-                    Text("Read-Only First")
+                    Text(viewModel.isDemoMode ? "Demo Fixtures" : "Live · Read-Only")
                         .font(.system(size: 10, weight: .medium))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(viewModel.isDemoMode ? Color.orange : StationhousePalette.accentBright)
                 }
             }
             .padding(.horizontal, 14)

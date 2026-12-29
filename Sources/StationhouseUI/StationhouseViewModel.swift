@@ -84,6 +84,8 @@ public final class StationhouseViewModel {
     public var isRefreshing: Bool = false
     public var lastErrorMessage: String? = nil
     public var isEmptyStateForced: Bool = false
+    public var isDemoMode: Bool = false
+    public var tailscaleStatusNote: String? = nil
     public var now: Date
 
     public var sites: [Site]
@@ -102,14 +104,24 @@ public final class StationhouseViewModel {
 
     private let storeFile: any StorePersisting
     private let controlExecutor = AuthenticatedControlExecutor()
+    private let liveProvider = LiveDataProvider()
+    private var activityLog = ActivityLog(maxEntries: 200)
+    private var pollTask: Task<Void, Never>? = nil
+
+    public static func defaultDiskStore() -> DiskStoreFile {
+        let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
+        let url = appSupport.appendingPathComponent("Stationhouse/store.json")
+        return DiskStoreFile(url: url)
+    }
 
     public init(
         storeFile: any StorePersisting = InMemoryStoreFile(),
-        loadDemoFixtures: Bool = true,
-        now: Date = DemoFixtureData.referenceDate
+        loadDemoFixtures: Bool = false,
+        now: Date = Date()
     ) {
         self.storeFile = storeFile
-        self.now = now
+        self.isDemoMode = loadDemoFixtures
+        self.now = loadDemoFixtures ? DemoFixtureData.referenceDate : now
         if loadDemoFixtures {
             self.sites = DemoFixtureData.sites()
             self.devices = DemoFixtureData.devices()
@@ -119,6 +131,7 @@ public final class StationhouseViewModel {
             self.telemetryByDevice = DemoFixtureData.telemetryByDevice()
             self.localAIStatuses = DemoFixtureData.localAIStatuses()
             self.activityEvents = DemoFixtureData.activityEvents()
+            self.selectedSiteID = "site-primary"
         } else {
             let loaded = (try? storeFile.load()) ?? .empty()
             self.sites = loaded.sites
@@ -129,6 +142,13 @@ public final class StationhouseViewModel {
             self.telemetryByDevice = [:]
             self.localAIStatuses = []
             self.activityEvents = []
+            self.selectedSiteID = nil
+            if self.sites.isEmpty {
+                self.sites = [
+                    Site(id: "site-tailnet", name: "Tailnet", kind: .tailnet, connectivity: .offline, sortOrder: 0),
+                    Site(id: "site-local", name: "This Mac", kind: .home, connectivity: .online, lastSeen: now, sortOrder: 1)
+                ]
+            }
         }
     }
 
@@ -199,10 +219,116 @@ public final class StationhouseViewModel {
 
     // MARK: Actions
 
+    public func startLivePolling() {
+        guard !isDemoMode, pollTask == nil else { return }
+        pollTask = Task { [weak self] in
+            guard let self else { return }
+            while !Task.isCancelled {
+                await self.refresh()
+                try? await Task.sleep(for: .seconds(10))
+            }
+        }
+    }
+
     public func refresh() async {
         isRefreshing = true
         lastErrorMessage = nil
-        try? await Task.sleep(for: .milliseconds(250))
+        let sampleTime = Date()
+
+        if isDemoMode {
+            try? await Task.sleep(for: .milliseconds(200))
+            isRefreshing = false
+            return
+        }
+
+        let result = await liveProvider.probe(at: sampleTime)
+        now = sampleTime
+        localAIStatuses = result.aiStatuses
+        for (id, snap) in result.telemetryByDeviceID {
+            telemetryByDevice[id] = snap
+        }
+
+        var nextDevices: [DeviceNode] = []
+
+        if let tsState = result.tailscaleState {
+            switch tsState {
+            case .available(let status):
+                tailscaleStatusNote = nil
+                let allPeers = [status.selfPeer] + status.peers
+                tailscalePeers = allPeers
+                trafficSeries = await liveProvider.aggregateTrafficSeries(for: allPeers)
+
+                if let idx = sites.firstIndex(where: { $0.id == "site-tailnet" }) {
+                    sites[idx] = SiteReachability.afterSuccessfulProbe(sites[idx], at: sampleTime)
+                }
+
+                for peer in allPeers {
+                    let nodeID = "ts-\(peer.id)"
+                    let inferredKind: DeviceKind = {
+                        let os = peer.os.lowercased()
+                        if os == "ios" { return .phone }
+                        if os == "ipados" { return .tablet }
+                        if os.contains("tvos") { return .appleTV }
+                        if peer.isExitNode { return .server }
+                        return .computer
+                    }()
+                    let hardwareParts = [
+                        peer.os.isEmpty ? nil : peer.os,
+                        peer.isExitNode ? "Exit Node" : nil,
+                        peer.isOnline ? (peer.currentAddress != nil ? "Direct" : (peer.relay.map { "Relay \($0.uppercased())" } ?? "Relay")) : "Offline"
+                    ].compactMap { $0 }
+                    let rawNode = DeviceNode(
+                        id: nodeID,
+                        siteID: "site-tailnet",
+                        name: peer.hostName,
+                        hardware: hardwareParts.joined(separator: " · "),
+                        kind: inferredKind,
+                        reachability: peer.isOnline ? .online : .offline,
+                        lastSeen: peer.isOnline ? sampleTime : nil,
+                        isTrackWhenOffline: true,
+                        capabilities: [.tailscalePeer]
+                    )
+                    let classified = classifier.classify(
+                        rawNode,
+                        hints: ClassificationHints(deviceKind: inferredKind, operatingSystem: peer.os, probeSource: "tailscale", name: peer.hostName)
+                    )
+                    activityLog.record(device: classified, at: sampleTime)
+                    nextDevices.append(classified)
+                }
+            case .unavailable(let reason):
+                tailscaleStatusNote = reason
+                if let idx = sites.firstIndex(where: { $0.id == "site-tailnet" }) {
+                    sites[idx] = SiteReachability.afterFailedProbe(sites[idx])
+                }
+            }
+        }
+
+        // Add any healthy local AI host as a visible device under "This Mac"
+        if result.aiStatuses.contains(where: { $0.health == .healthy }) {
+            let loadedNames = result.aiStatuses.flatMap(\.loadedModels).map(\.id)
+            let localNode = classifier.classify(
+                DeviceNode(
+                    id: "local-ai-host",
+                    siteID: "site-local",
+                    name: "Local AI Server",
+                    hardware: loadedNames.isEmpty ? "Metadata reachable" : "\(loadedNames.count) model(s) loaded",
+                    kind: .server,
+                    reachability: .online,
+                    lastSeen: sampleTime,
+                    isTrackWhenOffline: true,
+                    capabilities: [.localAI]
+                ),
+                hints: ClassificationHints(deviceKind: .server, probeSource: "localai")
+            )
+            activityLog.record(device: localNode, at: sampleTime)
+            nextDevices.append(localNode)
+        }
+
+        if !nextDevices.isEmpty {
+            devices = nextDevices
+        }
+        activityEvents = activityLog.events.reversed()
+        persist()
         isRefreshing = false
     }
 

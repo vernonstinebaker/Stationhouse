@@ -44,16 +44,32 @@ Stationhouse is a standalone, read-only-first native SwiftUI dashboard for **mac
 swift build
 swift test
 
+# Build a complete, signed macOS Stationhouse.app bundle (embedded frameworks + AppIcon.icns)
+./scripts/build_app_bundle.sh build
+open build/Stationhouse.app
+
+# Launch with synthetic golden fixtures instead of live probes
+open build/Stationhouse.app --args --demo
+
 # Run the read-only collector on loopback (default 127.0.0.1:7840)
 swift run stationhouse-collector
 
-# Run the app and capture synthetic-fixture screenshots
+# Capture synthetic-fixture screenshots
 swift run StationhouseApp --snapshot-dir /tmp/stationhouse-shots
 
 # Xcode 27 JSON project gates
 xcodebuild -project Stationhouse.xcodeproj -scheme StationhouseApp -configuration Release -sdk macosx -destination 'generic/platform=macOS' CODE_SIGNING_ALLOWED=NO build
 xcodebuild -project Stationhouse.xcodeproj -scheme StationhouseUI -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build
 ```
+
+## Live Data Sources (No New Node-Agent)
+
+Stationhouse launches in **Live · Read-Only** mode by default and does **not** install or require a new agent on your nodes:
+- **Tailscale CLI (`tailscale status --json`):** real peer names, OS, Direct/Relay/Offline path, exit-node flags, and rolling 90-minute Rx/Tx traffic sparklines.
+- **Local AI metadata endpoints (`GET` only):** probes `http://127.0.0.1:5801/v1/models` (LLMServerPlus/MLX), `11434/api/tags` + `/api/ps` (Ollama), and `8080/health` + `/props` (llama.cpp). Never sends prompts or loads/wakes a model.
+- **Existing telemetry agents (`GET /stat?v=2`):** optional configured endpoints (does not modify `TelemetryDashboard`).
+- **Persistence:** saves sites, categories, and manual overrides to `~/Library/Application Support/Stationhouse/store.json`.
+- Pass `--demo` to view synthetic golden fixtures instead.
 
 ## Honest Strengths & Current Limitations
 
@@ -65,7 +81,8 @@ xcodebuild -project Stationhouse.xcodeproj -scheme StationhouseUI -sdk iphonesim
 
 **Limitations / Requires Human Verification (`NEEDS_HUMAN.md`):**
 - Live smart-device pairing and hardware actuation are intentionally not enabled; Phase 8 implements the opt-in authenticated dry-run seam only.
-- Live LAN mDNS/Bonjour discovery, live `tailscale status --json` execution, and on-device/signed deployment require the owner's local network, hardware, and signing credentials.
+- `stationhouse-collector` is currently a loopback read-only HTTP shell (mDNS/gateway live LAN adapters remain to be wired into the collector loop); the macOS app directly probes live `tailscale status --json` and local AI metadata endpoints today.
+- On-device/signed deployment to physical iOS/iPadOS devices requires your signing credentials.
 - If no Gitea push-mirror token was available unattended, creating the GitHub push mirror requires one-time setup in Gitea settings.
 
 ## Signing

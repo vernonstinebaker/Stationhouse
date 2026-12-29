@@ -4,11 +4,18 @@ import StationhouseUI
 
 @main
 struct StationhouseApp: App {
-    @State private var viewModel = StationhouseViewModel(loadDemoFixtures: true)
+    @State private var viewModel: StationhouseViewModel
 
     init() {
-        #if os(macOS)
         let args = CommandLine.arguments
+        let useDemo = args.contains("--demo") || args.contains("--snapshot-dir")
+        let vm = StationhouseViewModel(
+            storeFile: useDemo ? InMemoryStoreFile() : StationhouseViewModel.defaultDiskStore(),
+            loadDemoFixtures: useDemo
+        )
+        _viewModel = State(initialValue: vm)
+
+        #if os(macOS)
         if let idx = args.firstIndex(of: "--snapshot-dir"), idx + 1 < args.count {
             let outDir = args[idx + 1]
             Task { @MainActor in
@@ -23,6 +30,9 @@ struct StationhouseApp: App {
         WindowGroup {
             DashboardRootView(viewModel: viewModel)
                 .tint(StationhousePalette.accent)
+                .task {
+                    viewModel.startLivePolling()
+                }
         }
         #if os(macOS)
         .defaultSize(width: 1180, height: 760)
