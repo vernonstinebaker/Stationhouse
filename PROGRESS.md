@@ -25,3 +25,7 @@
 ## 2026-12-29 — Phase 4 complete
 - Added `LANProber`, `CollectorAPI`, `StationhouseCollector` executable, `Fixtures/gateway_xiaomi_golden.json`, and launchd example plist.
 - Verified: `swift build && swift test` green (59 tests in 9 suites).
+
+## 2026-12-29 — Phase 5 complete
+- Added `SiteRegistry`, `SiteProbeBackoff`, and `MultiSiteAggregator`.
+- Verified: `swift build && swift test` green (66 tests in 10 suites).

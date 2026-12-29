@@ -9,12 +9,12 @@ as done.
 | Field | Value |
 |---|---|
 | Status | `phase_complete` |
-| Current phase | Phase 4 — Per-Site LAN Prober & Gateway Drill-Down: **Complete** |
-| Next step | Phase 5, step 5.1 (multi-site aggregation without ID collisions) |
-| Last verified commit | Phase 4 commit (see `git log -1`) |
+| Current phase | Phase 5 — Multi-Site Aggregation & Offline-Site Resilience: **Complete** |
+| Next step | Phase 6, step 6.1 (SwiftUI app shell, view models, and DESIGN.md) |
+| Last verified commit | Phase 5 commit (see `git log -1`) |
 | Build/Test gate | `swift test` (from the repository root); also `swift build` |
-| Last verification | 2026-12-29: `swift build` (incl. `stationhouse-collector`) and `swift test` green — 59 tests in 9 suites passed |
-| Files currently dirty | None expected after Phase 4 commit |
+| Last verification | 2026-12-29: `swift build` and `swift test` green — 66 tests in 10 suites passed |
+| Files currently dirty | None expected after Phase 5 commit |
 | Blockers | None |
 
 **Status values:** `not_started` · `in_progress` · `blocked` · `phase_complete` · `done`.
@@ -198,13 +198,13 @@ Verification: `swift build && swift test` green (25 tests).
 **Objective.** Combine several site collectors plus direct VPS/Tailscale nodes, and present dormant/offline sites gracefully.
 
 **TDD tests to write first (Red).**
-- [ ] 5.1 `aggregate_merges_sites_without_id_collisions`.
-- [ ] 5.2 `unreachable_site_keeps_last_known_snapshot_and_marks_offline`.
-- [ ] 5.3 `dormant_site_stays_dormant_until_successful_contact`.
-- [ ] 5.4 `dormant_site_resumes_automatically_when_online`.
-- [ ] 5.5 `site_probe_backoff_limits_traffic_to_offline_sites`.
-- [ ] 5.6 `direct_vps_node_without_collector_appears_under_remote_site`.
-- [ ] 5.7 `manual_overrides_apply_across_sites`.
+- [x] 5.1 `aggregate_merges_sites_without_id_collisions`.
+- [x] 5.2 `unreachable_site_keeps_last_known_snapshot_and_marks_offline`.
+- [x] 5.3 `dormant_site_stays_dormant_until_successful_contact`.
+- [x] 5.4 `dormant_site_resumes_automatically_when_online`.
+- [x] 5.5 `site_probe_backoff_limits_traffic_to_offline_sites`.
+- [x] 5.6 `direct_vps_node_without_collector_appears_under_remote_site`.
+- [x] 5.7 `manual_overrides_apply_across_sites`.
 
 **Implementation deliverables (Green).** `SiteRegistry`, `MultiSiteAggregator`, last-known snapshot cache per site, backoff policy, clock injection for tests.
 
@@ -320,3 +320,9 @@ Focused run example: `swift test --filter DeviceClassifierTests`.
 - Added `LANProber` (mDNS hints, stable-identity merge, `ReachabilityTracker`, `ApplianceSleepStateMachine`, `GatewayAdapter`, `SiteSnapshot`), `CollectorAPI` (read-only GET-only router), `Sources/StationhouseCollector/main.swift` loopback server, and `packaging/com.stationhouse.collector.plist.example`.
 - Added synthetic `Fixtures/gateway_xiaomi_golden.json` and `LANProberAndCollectorTests`.
 - `swift build && swift test` green (59 tests in 9 suites). Next: Phase 5, step 5.1.
+
+### 2026-12-29 — Phase 5 multi-site aggregation & offline-site resilience
+
+- Added `SiteRegistry`, `SiteProbeBackoff`, and `MultiSiteAggregator` (namespaced IDs, last-known snapshots, dormant preservation/resume, direct VPS nodes, cross-site manual overrides).
+- Added `MultiSiteAggregationTests`.
+- `swift build && swift test` green (66 tests in 10 suites). Next: Phase 6, step 6.1.
