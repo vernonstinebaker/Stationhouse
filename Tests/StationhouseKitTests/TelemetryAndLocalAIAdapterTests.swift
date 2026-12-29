@@ -276,6 +276,8 @@ struct TelemetryAndLocalAIAdapterTests {
         #expect(PortCatalog.serviceName(for: 8889) == "TensorFold")
         #expect(PortCatalog.serviceName(for: 5812) == "Decision Model")
         #expect(PortCatalog.serviceName(for: 5280) == "Telemetry Agent")
+        #expect(PortCatalog.defaultPorts.contains(62078))
+        #expect(PortCatalog.serviceName(for: 62078) == "Apple Mobile (lockdownd)")
         #expect(PortCatalog.serviceName(for: 49999) == "TCP 49999")
 
         let port = ScannedPort(port: 8090, serviceName: "Dashboard", banner: "Stationhouse")

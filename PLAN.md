@@ -13,7 +13,7 @@ as done.
 | Next step | Ready for live-hardware items listed in `NEEDS_HUMAN.md` |
 | Last verified commit | See `git log -1` |
 | Build/Test gate | `swift build && swift test`; `xcodebuild` macOS Release & iOS Simulator gates |
-| Last verification | 2026-12-29: Adaptive two-cadence power- & visibility-aware polling (`PollingPolicy`, `PowerStateReader`, cached LAN discovery, `scenePhase` pause) — 195 tests passing (95.98% `StationhouseKit` line coverage), 0 warnings; iOS Simulator & dual-Mac Release builds verified |
+| Last verification | 2026-12-29: Local interface `getifaddrs` self-host merging + port `62078` (`Apple Mobile (lockdownd)`) — 197 tests passing (95.98% `StationhouseKit` line coverage), 0 warnings; iOS Simulator & dual-Mac Release builds verified |
 | Files currently dirty | None expected after final commit |
 | Blockers | None (live hardware/pairing deferred to `NEEDS_HUMAN.md`) |
 

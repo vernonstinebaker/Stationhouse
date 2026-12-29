@@ -136,3 +136,11 @@
 - Updated `Sources/StationhouseUI/StationhouseViewModel.swift` (`isAppActive`, `activePollingCadence`, `setAppActive(_:)`, adaptive `startLivePolling()`, manual `refresh(forceLANDiscovery: true)`), and wired `@Environment(\.scenePhase)` in `Sources/StationhouseApp/StationhouseApp.swift`.
 - Added `Tests/StationhouseKitTests/PollingPolicyTests.swift` and `setAppActiveUpdatesPollingCadenceAndFlag` in `Tests/StationhouseUITests/AuditP1UITests.swift`.
 - Verified: **195 tests passing** (`162` kit across 20 suites + `33` UI across 4 suites), 0 warnings, **95.98% line coverage** on `StationhouseKit` (`2,862/2,982` lines); `Stationhouse.xcodeproj` regenerated; iOS Simulator (`StationhouseUI`) `BUILD SUCCEEDED`; signed macOS Release bundle verified on both Macs (`LOCAL CODESIGN OK`, `MBA CODESIGN OK`).
+
+## 2026-12-29 — Dual-homed self-host merging (`getifaddrs`) & Apple Mobile port `62078`
+- Added `LocalHostAddresses` and `DeepLANProbe.readLocalInterfaceAddresses()` (`getifaddrs`, skipping loopback & link-local IPv4; macOS `AF_LINK` MAC extraction via `sockaddr_dl`).
+- Attached `localHostAddresses` to `LiveProbeResult` in `LiveDataProvider.probe(...)`.
+- Updated `StationhouseViewModel.refresh(...)` to include local interface IPs on the Tailscale `selfPeer` observation and mark matching local ARP entries with `isSelfHost: true` so dual-homed Ethernet + Private Wi-Fi interfaces collapse into `This device` (retaining the non-private canonical MAC ID).
+- Added TCP port `62078` (`Apple Mobile (lockdownd)`) to `PortCatalog.defaultPorts` and `PortCatalog.serviceName(for:)` in `Sources/StationhouseKit/ScannedPort.swift`.
+- Added TDD tests: `dualHomedLocalPrivateWiFiInterfaceMergesIntoSelfHost`, `portCatalogLabelsAndScannedPortCodableRoundTrip` assertions, and `localInterfaceAddressesExcludesLoopbackAndLinkLocal`.
+- Verified: **197 tests passing** (`163` kit across 20 suites + `34` UI across 4 suites), 0 warnings, **95.98% line coverage** on `StationhouseKit` (`2,863/2,983` lines); iOS Simulator (`StationhouseUI`) `BUILD SUCCEEDED`; signed macOS Release bundle verified on both Macs (`LOCAL CODESIGN OK`, `MBA CODESIGN OK`).

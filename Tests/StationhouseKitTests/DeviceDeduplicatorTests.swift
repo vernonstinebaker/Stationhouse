@@ -417,4 +417,53 @@ struct DeviceDeduplicatorTests {
             #expect(classifier.automaticCategoryID(for: ClassificationHints(vendor: vendor)) == DeviceCategory.home.id)
         }
     }
+
+    @Test func dualHomedLocalPrivateWiFiInterfaceMergesIntoSelfHost() {
+        let selfPeer = DiscoveryObservation(
+            stableID: "ts-self",
+            siteID: "site-tailnet",
+            name: "desk-mini",
+            hostnames: ["desk-mini"],
+            ipAddresses: ["198.51.100.10", "192.0.2.10", "192.0.2.36"],
+            macAddresses: [],
+            hardware: "macOS · This device",
+            operatingSystem: "macOS",
+            kind: .computer,
+            reachability: .online,
+            capabilities: [.tailscalePeer],
+            source: "tailscale",
+            isSelfHost: true
+        )
+        let arpEthernet = DiscoveryObservation(
+            stableID: "arp-a4:83:e7:11:22:33",
+            siteID: "site-local",
+            name: "Apple (.10)",
+            ipAddresses: ["192.0.2.10"],
+            macAddresses: ["a4:83:e7:11:22:33"],
+            vendor: "Apple",
+            kind: .computer,
+            reachability: .online,
+            source: "arp",
+            isSelfHost: true
+        )
+        let arpPrivateWiFi = DiscoveryObservation(
+            stableID: "arp-5e:a7:e7:08:33:75",
+            siteID: "site-local",
+            name: "Private Wi-Fi (.36)",
+            ipAddresses: ["192.0.2.36"],
+            macAddresses: ["5e:a7:e7:08:33:75"],
+            vendor: "Private Wi-Fi",
+            kind: .unknown,
+            reachability: .online,
+            source: "arp",
+            isSelfHost: true
+        )
+        let result = DeviceDeduplicator.mergeWithMetadata(observations: [selfPeer, arpEthernet, arpPrivateWiFi])
+        #expect(result.nodes.count == 1)
+        let node = result.nodes[0]
+        #expect(node.name == "desk-mini")
+        #expect(node.id == "mac-a483e7112233")
+        #expect(result.ipAddressesByDeviceID[node.id]?.contains("192.0.2.36") == true)
+        #expect(result.ipAddressesByDeviceID[node.id]?.contains("192.0.2.10") == true)
+    }
 }

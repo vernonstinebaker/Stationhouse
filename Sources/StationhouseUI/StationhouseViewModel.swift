@@ -477,6 +477,8 @@ public final class StationhouseViewModel {
 
         var observations: [DiscoveryObservation] = []
         var selfHostName: String? = nil
+        let localIPs = result.localHostAddresses.ipAddresses
+        let localMACs = result.localHostAddresses.macAddresses
 
         // 1. Live Tailscale peers (with Direct / Relay / Offline paths & TailscaleIPs)
         if let tsState = result.tailscaleState {
@@ -522,6 +524,9 @@ public final class StationhouseViewModel {
                     ].compactMap { $0 }
                     var ips = peer.tailscaleIPs
                     if let cur = peer.currentAddress, !cur.isEmpty { ips.append(cur) }
+                    if isSelf {
+                        ips.append(contentsOf: localIPs.sorted())
+                    }
                     observations.append(DiscoveryObservation(
                         stableID: "ts-\(peer.id)",
                         siteID: "site-tailnet",
@@ -617,6 +622,8 @@ public final class StationhouseViewModel {
                 return [entry.ipAddress, vendor].compactMap { $0 }.joined(separator: " · ")
             }()
 
+            let isSelfInterface = localIPs.contains(entry.ipAddress) ||
+                (DeviceDeduplicator.canonicalMAC(entry.macAddress).map { localMACs.contains($0) } ?? false)
             observations.append(DiscoveryObservation(
                 stableID: "arp-\(entry.macAddress)",
                 siteID: "site-local",
@@ -630,7 +637,8 @@ public final class StationhouseViewModel {
                 reachability: .online,
                 lastSeen: lanSampleTime,
                 isTrackWhenOffline: true,
-                source: "arp"
+                source: "arp",
+                isSelfHost: isSelfInterface
             ))
         }
 

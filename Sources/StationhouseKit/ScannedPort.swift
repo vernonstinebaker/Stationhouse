@@ -23,7 +23,7 @@ public enum PortCatalog {
         22, 53, 80, 443, 445, 548, 631, 1883,
         3000, 5000, 5280, 5801, 5812, 6379, 7000,
         7840, 8000, 8080, 8090, 8443, 8888, 8889,
-        9000, 11434
+        9000, 11434, 62078
     ]
 
     public static let udpDiscoveryNote = "Xiaomi MiIO uses UDP 54321 (probed separately during refresh)."
@@ -59,6 +59,7 @@ public enum PortCatalog {
         case 9000: "Web Admin"
         case 11434: "Ollama"
         case 54321: "Xiaomi MiIO"
+        case 62078: "Apple Mobile (lockdownd)"
         default: "TCP \(port)"
         }
     }

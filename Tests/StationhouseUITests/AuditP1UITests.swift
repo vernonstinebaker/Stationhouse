@@ -97,4 +97,18 @@ struct AuditP1UITests {
         #expect(vm.activePollingCadence.fastPollInterval <= 15)
         #expect(vm.activePollingCadence.lanDiscoveryInterval == 60)
     }
+
+    @Test func localInterfaceAddressesExcludesLoopbackAndLinkLocal() {
+        let addrs = DeepLANProbe.readLocalInterfaceAddresses()
+        for ip in addrs.ipAddresses {
+            #expect(!ip.hasPrefix("127."))
+            #expect(!ip.hasPrefix("169.254."))
+            #expect(ip != "0.0.0.0")
+        }
+        for mac in addrs.macAddresses {
+            #expect(mac.count == 12)
+            #expect(mac == mac.lowercased())
+            #expect(mac.allSatisfy { $0.isHexDigit })
+        }
+    }
 }

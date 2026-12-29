@@ -38,10 +38,76 @@ public struct MiIODeviceRecord: Sendable, Equatable, Hashable {
     }
 }
 
+public struct LocalHostAddresses: Sendable, Equatable {
+    public var ipAddresses: Set<String>
+    public var macAddresses: Set<String>
+
+    public init(ipAddresses: Set<String> = [], macAddresses: Set<String> = []) {
+        self.ipAddresses = ipAddresses
+        self.macAddresses = macAddresses
+    }
+}
+
 /// Deep agentless local LAN prober combining the proven techniques from
 /// `ARPListing`, `BonjourScanner`, and `SimplePingKit` — without installing
 /// any new node agent or requiring root privileges.
 public enum DeepLANProbe {
+    /// Reads this host's own active non-loopback IPv4 and link-layer MAC
+    /// addresses via `getifaddrs` so dual-homed interfaces (for example Ethernet
+    /// plus Wi-Fi with Private Wi-Fi Address enabled) merge into `This device`.
+    public static func readLocalInterfaceAddresses() -> LocalHostAddresses {
+        var ips: Set<String> = []
+        var macs: Set<String> = []
+        #if canImport(Darwin)
+        var ifaddr: UnsafeMutablePointer<ifaddrs>?
+        guard getifaddrs(&ifaddr) == 0, let first = ifaddr else {
+            return LocalHostAddresses()
+        }
+        defer { freeifaddrs(ifaddr) }
+
+        #if os(macOS)
+        let sdlDataOffset = MemoryLayout<sockaddr_dl>.offset(of: \sockaddr_dl.sdl_data) ?? 8
+        #endif
+
+        var cursor: UnsafeMutablePointer<ifaddrs>? = first
+        while let current = cursor {
+            defer { cursor = current.pointee.ifa_next }
+            let flags = current.pointee.ifa_flags
+            guard (flags & UInt32(IFF_UP)) != 0,
+                  (flags & UInt32(IFF_LOOPBACK)) == 0,
+                  let addrPtr = current.pointee.ifa_addr else {
+                continue
+            }
+            let family = addrPtr.pointee.sa_family
+            if family == UInt8(AF_INET) {
+                var addr = addrPtr.withMemoryRebound(to: sockaddr_in.self, capacity: 1) { $0.pointee.sin_addr }
+                var buf = [CChar](repeating: 0, count: Int(INET_ADDRSTRLEN))
+                if inet_ntop(AF_INET, &addr, &buf, socklen_t(INET_ADDRSTRLEN)) != nil {
+                    let ip = String(decoding: buf.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, as: UTF8.self)
+                    if !ip.isEmpty, !ip.hasPrefix("127."), !ip.hasPrefix("169.254."), ip != "0.0.0.0" {
+                        ips.insert(ip)
+                    }
+                }
+            }
+            #if os(macOS)
+            if family == UInt8(AF_LINK) {
+                let rawPtr = UnsafeRawPointer(addrPtr)
+                let sdl = rawPtr.withMemoryRebound(to: sockaddr_dl.self, capacity: 1) { $0.pointee }
+                if Int(sdl.sdl_alen) == 6 {
+                    let offset = sdlDataOffset + Int(sdl.sdl_nlen) + Int(sdl.sdl_slen)
+                    let bytes = rawPtr.advanced(by: offset).assumingMemoryBound(to: UInt8.self)
+                    let formatted = String(format: "%02x:%02x:%02x:%02x:%02x:%02x", bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5])
+                    if let canonical = DeviceDeduplicator.canonicalMAC(formatted) {
+                        macs.insert(canonical)
+                    }
+                }
+            }
+            #endif
+        }
+        #endif
+        return LocalHostAddresses(ipAddresses: ips, macAddresses: macs)
+    }
+
     /// Reads the live macOS kernel ARP / neighbor table via `sysctl(NET_RT_DUMP)`
     /// (adapted from `ARPListing/ARPModel.swift`), with strict bounds checks.
     public static func readARPTable() -> [ARPEntry] {

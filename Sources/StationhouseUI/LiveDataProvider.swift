@@ -88,6 +88,7 @@ public struct LiveProbeResult: Sendable {
     public var bonjourRecords: [MDNSServiceRecord]
     public var miioDevices: [MiIODeviceRecord]
     public var latencyMSByDeviceID: [String: Double]
+    public var localHostAddresses: LocalHostAddresses
     public var capturedAt: Date
     public var lanCapturedAt: Date?
     public var didRunLANDiscovery: Bool
@@ -100,6 +101,7 @@ public struct LiveProbeResult: Sendable {
         bonjourRecords: [MDNSServiceRecord] = [],
         miioDevices: [MiIODeviceRecord] = [],
         latencyMSByDeviceID: [String: Double] = [:],
+        localHostAddresses: LocalHostAddresses = LocalHostAddresses(),
         capturedAt: Date = Date(),
         lanCapturedAt: Date? = nil,
         didRunLANDiscovery: Bool = true
@@ -111,6 +113,7 @@ public struct LiveProbeResult: Sendable {
         self.bonjourRecords = bonjourRecords
         self.miioDevices = miioDevices
         self.latencyMSByDeviceID = latencyMSByDeviceID
+        self.localHostAddresses = localHostAddresses
         self.capturedAt = capturedAt
         self.lanCapturedAt = lanCapturedAt
         self.didRunLANDiscovery = didRunLANDiscovery
@@ -406,6 +409,7 @@ public actor LiveDataProvider {
             bonjourRecords: bonjourRecords,
             miioDevices: miioDevices,
             latencyMSByDeviceID: latencies,
+            localHostAddresses: DeepLANProbe.readLocalInterfaceAddresses(),
             capturedAt: now,
             lanCapturedAt: lanTimestamp,
             didRunLANDiscovery: runLAN
