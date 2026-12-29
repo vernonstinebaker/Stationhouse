@@ -20,7 +20,7 @@ public struct DeviceCategory: Identifiable, Codable, Sendable, Equatable, Hashab
 
     public static let computers = DeviceCategory(id: "computers", displayName: "Computers", symbolName: "desktopcomputer", sortOrder: 0, isBuiltIn: true)
     public static let network = DeviceCategory(id: "network", displayName: "Network", symbolName: "network", sortOrder: 1, isBuiltIn: true)
-    public static let home = DeviceCategory(id: "home", displayName: "Home", symbolName: "house", sortOrder: 2, isBuiltIn: true)
+    public static let home = DeviceCategory(id: "home", displayName: "Smart Home", symbolName: "house", sortOrder: 2, isBuiltIn: true)
     public static let media = DeviceCategory(id: "media", displayName: "Media", symbolName: "play.tv", sortOrder: 3, isBuiltIn: true)
 
     /// Built-in categories in display order.

@@ -50,4 +50,24 @@ struct AuditP1UITests {
         #expect(vm.visibleDevices.contains(where: { $0.reachability == .online }))
         #expect(vm.visibleDevices.contains(where: { $0.reachability == .sleeping }))
     }
+
+    @Test func deviceCountReflectsCategoryOfflineAndSiteFilters() {
+        let vm = StationhouseViewModel(loadDemoFixtures: true)
+        vm.selectedSiteID = "site-primary"
+
+        #expect(DeviceCategory.home.displayName == "Smart Home")
+        let total = vm.deviceCount(forCategoryID: nil)
+        let sum = vm.classifier.sortedCategories.reduce(0) { $0 + vm.deviceCount(forCategoryID: $1.id) }
+        #expect(total == sum)
+        #expect(vm.deviceCount(forCategoryID: DeviceCategory.network.id) == 2)
+        #expect(vm.deviceCount(forCategoryID: DeviceCategory.home.id) == 2)
+        #expect(vm.deviceCount(forCategoryID: DeviceCategory.media.id) == 2)
+
+        if let idx = vm.devices.firstIndex(where: { $0.id == "dev-router" }) {
+            vm.devices[idx].reachability = .offline
+        }
+        vm.hideOfflineDevices = true
+        #expect(vm.deviceCount(forCategoryID: DeviceCategory.network.id) == 1)
+        #expect(vm.deviceCount(forCategoryID: nil) == total - 1)
+    }
 }

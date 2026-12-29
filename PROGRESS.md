@@ -107,3 +107,10 @@
 - Removed the duplicate view-switcher pill group and `"Back to Devices"` pill from `DashboardRootView.topPillStrip` so the floating left sidebar is the single navigation control.
 - Kept category filter pills (`All / Computers / Network / Home / Media`) on `Devices` and the `"Hide Offline"` toggle pill on `Devices`/`Tree`; hid the strip entirely on `Agents`, `Activity`, `Local AI`, and `Settings`.
 - Recaptured all 15 screenshots and visually inspected `devices-dark.png`, `devices-light.png`, and `local-ai-dark.png`.
+
+## 2026-12-29 — Search clear button, pill alignment, live counts, Smart Home label & scroll reset
+- Added inline `xmark.circle.fill` clear button inside the search/filter box when non-empty.
+- Aligned `topPillStrip` with category filter pills flush-left (`All`, `Computers`, `Network`, `Smart Home`, `Media` with live tabular device counts via `deviceCount(forCategoryID:)`) and `Hide Offline` flush-right.
+- Renamed built-in `Home` category display name to `Smart Home` (keeping `id: "home"` unchanged; auto-migrates existing live store labels).
+- Added `ScrollViewReader` scroll-to-top reset when switching categories or sites, plus contextual empty-state titles and quick recovery buttons (`Clear Search`, `Show Offline`, `Show All Sites`).
+- Verified: **183 tests passing** (`152` kit + `31` UI), 0 warnings; visually inspected updated `devices-dark.png` and `devices-light.png`.

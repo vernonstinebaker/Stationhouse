@@ -160,7 +160,19 @@ public struct DashboardRootView: View {
                             TextField("Filter devices", text: $viewModel.searchText)
                                 .textFieldStyle(.plain)
                                 .font(.system(size: 12))
-                                .frame(width: 150)
+                                .frame(width: 140)
+                            if !viewModel.searchText.isEmpty {
+                                Button {
+                                    viewModel.searchText = ""
+                                } label: {
+                                    Image(systemName: "xmark.circle.fill")
+                                        .font(.system(size: 11))
+                                        .foregroundStyle(.secondary)
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityLabel("Clear search")
+                                .help("Clear filter")
+                            }
                         }
                         .padding(.horizontal, 12)
                         .padding(.vertical, 6)
@@ -188,10 +200,9 @@ public struct DashboardRootView: View {
     }
 
     private var topPillStrip: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 12) {
-                if viewModel.selectedTab == .devices {
-                    // Category filter pill group
+        HStack(spacing: 12) {
+            if viewModel.selectedTab == .devices {
+                ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 2) {
                         categoryChip(id: nil, title: "All")
                         ForEach(viewModel.classifier.sortedCategories) { cat in
@@ -202,71 +213,80 @@ public struct DashboardRootView: View {
                     .background(.ultraThinMaterial, in: Capsule())
                     .overlay(Capsule().strokeBorder(Color.white.opacity(0.18), lineWidth: 1))
                 }
-
-                if viewModel.selectedTab == .devices || viewModel.selectedTab == .tree {
-                    Button {
-                        withAnimation(reduceMotion ? nil : .snappy(duration: 0.18)) {
-                            viewModel.hideOfflineDevices.toggle()
-                        }
-                    } label: {
-                        HStack(spacing: 5) {
-                            Image(systemName: viewModel.hideOfflineDevices ? "eye.slash.fill" : "eye")
-                                .font(.system(size: 11, weight: .semibold))
-                            Text(viewModel.hideOfflineDevices ? "Offline Hidden" : "Hide Offline")
-                                .font(.system(size: 12, weight: viewModel.hideOfflineDevices ? .semibold : .medium, design: .rounded))
-                        }
-                        .padding(.horizontal, 13)
-                        .padding(.vertical, 7)
-                        .foregroundStyle(
-                            viewModel.hideOfflineDevices
-                                ? (colorScheme == .dark ? Color.white : StationhousePalette.accent)
-                                : Color.primary.opacity(0.78)
-                        )
-                        .background(
-                            viewModel.hideOfflineDevices
-                                ? AnyShapeStyle(colorScheme == .dark ? Color.white.opacity(0.24) : StationhousePalette.accent.opacity(0.18))
-                                : AnyShapeStyle(.ultraThinMaterial),
-                            in: Capsule()
-                        )
-                        .overlay(Capsule().strokeBorder(Color.white.opacity(0.18), lineWidth: 1))
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Hide offline devices")
-                    .accessibilityAddTraits(viewModel.hideOfflineDevices ? .isSelected : [])
-                }
             }
-            .padding(.horizontal, 20)
+
+            Spacer(minLength: 8)
+
+            if viewModel.selectedTab == .devices || viewModel.selectedTab == .tree {
+                Button {
+                    withAnimation(reduceMotion ? nil : .snappy(duration: 0.18)) {
+                        viewModel.hideOfflineDevices.toggle()
+                    }
+                } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: viewModel.hideOfflineDevices ? "eye.slash.fill" : "eye")
+                            .font(.system(size: 11, weight: .semibold))
+                        Text(viewModel.hideOfflineDevices ? "Offline Hidden" : "Hide Offline")
+                            .font(.system(size: 12, weight: viewModel.hideOfflineDevices ? .semibold : .medium, design: .rounded))
+                    }
+                    .padding(.horizontal, 13)
+                    .padding(.vertical, 7)
+                    .foregroundStyle(
+                        viewModel.hideOfflineDevices
+                            ? (colorScheme == .dark ? Color.white : StationhousePalette.accent)
+                            : Color.primary.opacity(0.78)
+                    )
+                    .background(
+                        viewModel.hideOfflineDevices
+                            ? AnyShapeStyle(colorScheme == .dark ? Color.white.opacity(0.24) : StationhousePalette.accent.opacity(0.18))
+                            : AnyShapeStyle(.ultraThinMaterial),
+                        in: Capsule()
+                    )
+                    .overlay(Capsule().strokeBorder(Color.white.opacity(0.18), lineWidth: 1))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Hide offline devices")
+                .accessibilityAddTraits(viewModel.hideOfflineDevices ? .isSelected : [])
+            }
         }
+        .padding(.horizontal, 20)
     }
 
     private func categoryChip(id: String?, title: String) -> some View {
         let selected = viewModel.selectedCategoryID == id
+        let count = viewModel.deviceCount(forCategoryID: id)
         return Button {
             withAnimation(reduceMotion ? nil : .snappy(duration: 0.18)) {
                 viewModel.selectedCategoryID = id
             }
         } label: {
-            Text(title)
-                .font(.system(size: 12, weight: selected ? .semibold : .medium, design: .rounded))
-                .padding(.horizontal, 14)
-                .padding(.vertical, 6)
-                .background {
-                    if selected {
-                        Capsule().fill(
-                            colorScheme == .dark
-                                ? Color.white.opacity(0.24)
-                                : StationhousePalette.accent.opacity(0.18)
-                        )
-                    }
+            HStack(spacing: 5) {
+                Text(title)
+                    .font(.system(size: 12, weight: selected ? .semibold : .medium, design: .rounded))
+                Text("\(count)")
+                    .font(.system(size: 10, weight: .semibold, design: .rounded))
+                    .monospacedDigit()
+                    .opacity(selected ? 0.85 : 0.55)
+            }
+            .padding(.horizontal, 13)
+            .padding(.vertical, 6)
+            .background {
+                if selected {
+                    Capsule().fill(
+                        colorScheme == .dark
+                            ? Color.white.opacity(0.24)
+                            : StationhousePalette.accent.opacity(0.18)
+                    )
                 }
-                .foregroundStyle(
-                    selected
-                        ? (colorScheme == .dark ? Color.white : StationhousePalette.accent)
-                        : Color.primary.opacity(0.78)
-                )
+            }
+            .foregroundStyle(
+                selected
+                    ? (colorScheme == .dark ? Color.white : StationhousePalette.accent)
+                    : Color.primary.opacity(0.78)
+            )
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("Filter by \(title)")
+        .accessibilityLabel("Filter by \(title), \(count) devices")
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 

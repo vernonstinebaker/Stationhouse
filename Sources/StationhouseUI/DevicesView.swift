@@ -14,9 +14,11 @@ public struct DevicesView: View {
             let showSideInspector = proxy.size.width >= 900
             HStack(alignment: .top, spacing: 18) {
                 // Main device card grid column
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 18) {
-                        if let error = viewModel.lastErrorMessage {
+                ScrollViewReader { scrollProxy in
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 18) {
+                            Color.clear.frame(height: 0).id("devices-top")
+                            if let error = viewModel.lastErrorMessage {
                             GlassCard(cornerRadius: 14, padding: 12) {
                                 HStack(spacing: 10) {
                                     Image(systemName: "exclamationmark.triangle.fill")
@@ -51,17 +53,42 @@ public struct DevicesView: View {
 
                         if viewModel.groupedDevices.isEmpty {
                             GlassCard(cornerRadius: 18, padding: 32) {
-                                let isFiltering = !viewModel.searchText.isEmpty || viewModel.selectedCategoryID != nil
+                                let catName = viewModel.selectedCategoryID.flatMap { viewModel.classifier.category(id: $0)?.displayName }
+                                let siteName = viewModel.selectedSite?.name
+                                let isFiltering = !viewModel.searchText.isEmpty || viewModel.selectedCategoryID != nil || viewModel.hideOfflineDevices
                                 let isEmptySite = viewModel.isEmptyStateForced || (!viewModel.isDemoMode && !viewModel.devices.isEmpty)
-                                ContentUnavailableView(
-                                    isFiltering ? "No Matching Devices" : (isEmptySite ? "No Devices in This Site" : "Discovering Devices…"),
-                                    systemImage: isFiltering ? "magnifyingglass" : (isEmptySite ? "tray" : "dot.radiowaves.left.and.right"),
-                                    description: Text(isFiltering
-                                        ? "Try clearing your search or switching category."
-                                        : (isEmptySite
-                                            ? "Add a collector or switch to another site to inspect devices."
-                                            : "Probing Tailscale, ARP neighbor table, Bonjour/mDNS, and Local AI metadata."))
-                                )
+                                let title: String = {
+                                    if let catName, let siteName { return "No \(catName) Devices in \(siteName)" }
+                                    if let catName { return "No \(catName) Devices" }
+                                    if isFiltering { return "No Matching Devices" }
+                                    return isEmptySite ? "No Devices in This Site" : "Discovering Devices…"
+                                }()
+                                VStack(spacing: 12) {
+                                    ContentUnavailableView(
+                                        title,
+                                        systemImage: isFiltering ? "magnifyingglass" : (isEmptySite ? "tray" : "dot.radiowaves.left.and.right"),
+                                        description: Text(isFiltering
+                                            ? "Try clearing filters or switching sites to see matching devices."
+                                            : (isEmptySite
+                                                ? "Add a collector or switch to another site to inspect devices."
+                                                : "Probing Tailscale, ARP neighbor table, Bonjour/mDNS, and Local AI metadata."))
+                                    )
+                                    HStack(spacing: 8) {
+                                        if !viewModel.searchText.isEmpty {
+                                            Button("Clear Search") { viewModel.searchText = "" }
+                                                .buttonStyle(.bordered)
+                                        }
+                                        if viewModel.hideOfflineDevices {
+                                            Button("Show Offline") { viewModel.hideOfflineDevices = false }
+                                                .buttonStyle(.bordered)
+                                        }
+                                        if viewModel.selectedSiteID != nil && viewModel.selectedCategoryID != nil {
+                                            Button("Show All Sites") { viewModel.selectedSiteID = nil }
+                                                .buttonStyle(.borderedProminent)
+                                                .tint(StationhousePalette.accent)
+                                        }
+                                    }
+                                }
                                 .frame(maxWidth: .infinity)
                             }
                         } else {
@@ -141,6 +168,13 @@ public struct DevicesView: View {
                         }
                     }
                     .padding(.bottom, 24)
+                    }
+                    .onChange(of: viewModel.selectedCategoryID) { _, _ in
+                        scrollProxy.scrollTo("devices-top", anchor: .top)
+                    }
+                    .onChange(of: viewModel.selectedSiteID) { _, _ in
+                        scrollProxy.scrollTo("devices-top", anchor: .top)
+                    }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
 

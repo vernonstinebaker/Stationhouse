@@ -256,6 +256,12 @@ public final class StationhouseViewModel {
             } else if let idx = self.sites.firstIndex(where: { $0.id == "site-local" && $0.name == "This Mac" }) {
                 self.sites[idx].name = "Home LAN"
             }
+            // Migrate legacy built-in "Home" category label to clearer "Smart Home"
+            if let homeCat = self.classifier.category(id: DeviceCategory.home.id),
+               homeCat.isBuiltIn,
+               homeCat.displayName == "Home" {
+                try? self.classifier.renameCategory(id: DeviceCategory.home.id, to: "Smart Home")
+            }
         }
     }
 
@@ -269,6 +275,14 @@ public final class StationhouseViewModel {
     }
 
     public var visibleDevices: [DeviceNode] {
+        filteredDevices(categoryID: selectedCategoryID)
+    }
+
+    public func deviceCount(forCategoryID categoryID: String?) -> Int {
+        filteredDevices(categoryID: categoryID).count
+    }
+
+    private func filteredDevices(categoryID: String?) -> [DeviceNode] {
         if isEmptyStateForced { return [] }
         let tree = DeviceTree(nodes: scopedDevices)
         let topLevel = tree.roots
@@ -277,7 +291,7 @@ public final class StationhouseViewModel {
             if hideOfflineDevices, node.reachability == .offline {
                 return false
             }
-            if let selectedCategoryID, node.effectiveCategory != selectedCategoryID {
+            if let categoryID, node.effectiveCategory != categoryID {
                 return false
             }
             if query.isEmpty { return true }
