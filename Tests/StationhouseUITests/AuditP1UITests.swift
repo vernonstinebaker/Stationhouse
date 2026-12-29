@@ -70,4 +70,14 @@ struct AuditP1UITests {
         #expect(vm.deviceCount(forCategoryID: DeviceCategory.network.id) == 1)
         #expect(vm.deviceCount(forCategoryID: nil) == total - 1)
     }
+
+    @Test func resetMemoryPeakClearsTrackedDevicePeak() throws {
+        let vm = StationhouseViewModel(loadDemoFixtures: true)
+        let peakBefore = try #require(vm.memoryPeaksByDevice["vps-edge"])
+        #expect(peakBefore.pressureLevel == .elevated)
+
+        vm.resetMemoryPeak(for: "vps-edge")
+        #expect(vm.memoryPeaksByDevice["vps-edge"] == nil)
+        #expect(vm.memoryPeaksByDevice["dev-desk-mini"] != nil)
+    }
 }

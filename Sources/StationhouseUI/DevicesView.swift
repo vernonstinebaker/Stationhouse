@@ -116,6 +116,7 @@ public struct DevicesView: View {
                                             DeviceCardView(
                                                 device: device,
                                                 telemetry: viewModel.telemetryByDevice[device.id],
+                                                memoryPeak: viewModel.memoryPeaksByDevice[device.id],
                                                 cpuHistory: viewModel.cpuHistoryByDevice[device.id] ?? [],
                                                 latencyMS: viewModel.latencyMSByDevice[device.id],
                                                 childCount: viewModel.children(of: device).count,
@@ -434,6 +435,7 @@ public struct DevicesView: View {
 struct DeviceCardView: View {
     let device: DeviceNode
     let telemetry: StatV2Snapshot?
+    var memoryPeak: MemoryPeakRecord? = nil
     var cpuHistory: [Double] = []
     let latencyMS: Double?
     let childCount: Int
@@ -497,11 +499,35 @@ struct DeviceCardView: View {
                             HStack(spacing: 10) {
                                 metricInline("CPU", DashboardFormatting.formatPercent(telemetry.cpuPercent))
                                 metricInline("GPU", DashboardFormatting.formatPercent(telemetry.gpuPercent))
-                                metricInline("MEM", telemetry.memUsedMB.map { "\($0 / 1024)G" } ?? "--")
+                                metricInline("MEM", DashboardFormatting.formatMemoryMB(telemetry.memUsedMB))
                             }
                             HStack(spacing: 8) {
                                 utilizationBar(percent: telemetry.cpuPercent, tint: StationhousePalette.accentBright)
                                 utilizationBar(percent: telemetry.gpuPercent, tint: .orange)
+                            }
+                            if let memoryPeak,
+                               memoryPeak.pressureLevel != .normal || memoryPeak.peakUsedMB > (telemetry.memUsedMB ?? 0) {
+                                let peakTint: Color = switch memoryPeak.pressureLevel {
+                                case .critical: .red
+                                case .elevated: .orange
+                                case .normal: .secondary
+                                }
+                                HStack(spacing: 4) {
+                                    Text("PK")
+                                        .font(.system(size: 9, weight: .bold, design: .rounded))
+                                        .foregroundStyle(peakTint.opacity(0.85))
+                                    Text(DashboardFormatting.formatMemoryMB(memoryPeak.peakUsedMB))
+                                        .font(.system(size: 10, weight: .semibold, design: .rounded))
+                                        .monospacedDigit()
+                                        .foregroundStyle(peakTint)
+                                    if let pct = memoryPeak.peakPercent {
+                                        Text("· \(pct)%")
+                                            .font(.system(size: 9, weight: .medium, design: .rounded))
+                                            .monospacedDigit()
+                                            .foregroundStyle(peakTint.opacity(0.85))
+                                    }
+                                    Spacer(minLength: 0)
+                                }
                             }
                             if cpuHistory.count >= 2 {
                                 SparklineView(
@@ -701,6 +727,8 @@ public struct DeviceInspectorSheet: View {
         let ports = viewModel.scannedPortsByDeviceID[device.id]
         let isScanning = viewModel.scanningDeviceIDs.contains(device.id)
         let canScan = ips.contains(where: { !$0.contains(":") && $0 != "127.0.0.1" })
+        let telemetry = viewModel.telemetryByDevice[device.id]
+        let memoryPeak = viewModel.memoryPeaksByDevice[device.id]
 
         VStack(alignment: .leading, spacing: 16) {
             HStack(spacing: 12) {
@@ -727,6 +755,72 @@ public struct DeviceInspectorSheet: View {
                             SectionMicroLabel("IP Addresses", systemImage: "network")
                             ForEach(ips, id: \.self) { ip in
                                 Text(ip).font(.system(size: 12, design: .monospaced))
+                            }
+                        }
+                    }
+
+                    if telemetry != nil || memoryPeak != nil {
+                        VStack(alignment: .leading, spacing: 6) {
+                            HStack {
+                                SectionMicroLabel("Memory & Session Peak", systemImage: "memorychip")
+                                Spacer()
+                                Button("Reset Peak") {
+                                    viewModel.resetMemoryPeak(for: device.id)
+                                }
+                                .buttonStyle(.bordered)
+                                .controlSize(.small)
+                                .disabled(memoryPeak == nil)
+                            }
+                            GlassCard(cornerRadius: 12, padding: 10) {
+                                VStack(alignment: .leading, spacing: 6) {
+                                    if let telemetry {
+                                        let usedText = DashboardFormatting.formatMemoryMB(telemetry.memUsedMB)
+                                        let totalText = telemetry.memTotalMB.map { DashboardFormatting.formatMemoryMB($0) }
+                                        HStack {
+                                            Text("Current")
+                                                .font(.system(size: 11, weight: .medium))
+                                                .foregroundStyle(.secondary)
+                                            Spacer()
+                                            Text(totalText.map { "\(usedText) / \($0)" } ?? usedText)
+                                                .font(.system(size: 12, weight: .semibold, design: .rounded))
+                                                .monospacedDigit()
+                                        }
+                                    }
+                                    if let memoryPeak {
+                                        let peakTint: Color = switch memoryPeak.pressureLevel {
+                                        case .critical: .red
+                                        case .elevated: .orange
+                                        case .normal: .primary
+                                        }
+                                        let peakValue = DashboardFormatting.formatMemoryMB(memoryPeak.peakUsedMB)
+                                        let totalValue = memoryPeak.totalMB.map { DashboardFormatting.formatMemoryMB($0) }
+                                        let pctText = memoryPeak.peakPercent.map { " (\($0)%)" } ?? ""
+                                        let combined = (totalValue.map { "\(peakValue) / \($0)" } ?? peakValue) + pctText
+                                        HStack(spacing: 6) {
+                                            Text("Session Peak")
+                                                .font(.system(size: 11, weight: .medium))
+                                                .foregroundStyle(.secondary)
+                                            if memoryPeak.pressureLevel == .critical {
+                                                TagBadge("Critical", tint: .red)
+                                            } else if memoryPeak.pressureLevel == .elevated {
+                                                TagBadge("High", tint: .orange)
+                                            }
+                                            Spacer()
+                                            Text(combined)
+                                                .font(.system(size: 12, weight: .bold, design: .rounded))
+                                                .monospacedDigit()
+                                                .foregroundStyle(peakTint)
+                                        }
+                                        Text("Recorded \(Self.relativePeakTime(from: memoryPeak.recordedAt, now: viewModel.now)) · Highest observed 10s sample this session")
+                                            .font(.system(size: 10))
+                                            .monospacedDigit()
+                                            .foregroundStyle(.tertiary)
+                                    } else {
+                                        Text("Peak cleared — awaiting next telemetry sample.")
+                                            .font(.system(size: 11))
+                                            .foregroundStyle(.secondary)
+                                    }
+                                }
                             }
                         }
                     }
@@ -828,5 +922,16 @@ public struct DeviceInspectorSheet: View {
         #if os(macOS)
         .frame(minWidth: 460, idealWidth: 520, minHeight: 380, idealHeight: 460)
         #endif
+    }
+
+    private static func relativePeakTime(from date: Date, now: Date) -> String {
+        let seconds = max(0, Int(now.timeIntervalSince(date)))
+        if seconds < 5 { return "just now" }
+        if seconds < 60 { return "\(seconds)s ago" }
+        let minutes = seconds / 60
+        if minutes < 60 { return "\(minutes)m ago" }
+        let hours = minutes / 60
+        if hours < 24 { return "\(hours)h ago" }
+        return "\(hours / 24)d ago"
     }
 }

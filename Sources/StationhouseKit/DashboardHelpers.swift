@@ -197,4 +197,12 @@ public enum DashboardFormatting {
         if d >= 1024 { return String(format: "%.0f KB", d / 1024) }
         return "\(bytes) B"
     }
+
+    public static func formatMemoryMB(_ mb: UInt32?) -> String {
+        guard let mb else { return "--" }
+        if mb >= 1024 {
+            return String(format: "%.1fG", Double(mb) / 1024.0)
+        }
+        return "\(mb)M"
+    }
 }

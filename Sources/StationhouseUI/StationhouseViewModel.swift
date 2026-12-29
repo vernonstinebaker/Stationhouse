@@ -102,6 +102,7 @@ public final class StationhouseViewModel {
     public var trafficSeries: [TrafficSample]
     public var trafficSeriesByPeer: [String: [TrafficSample]] = [:]
     public var telemetryByDevice: [String: StatV2Snapshot]
+    public var memoryPeaksByDevice: [String: MemoryPeakRecord] = [:]
     public var cpuHistoryByDevice: [String: [Double]] = [:]
     public var latencyMSByDevice: [String: Double] = [:]
     public var ipAddressesByDeviceID: [String: [String]] = [:]
@@ -130,6 +131,7 @@ public final class StationhouseViewModel {
     private var siteBackoff = SiteProbeBackoff(baseInterval: 30, maxInterval: 600)
     private var lastCollectorAttemptBySite: [String: Date] = [:]
     private var activityLog = ActivityLog(maxEntries: 200)
+    private var memoryPeakTracker = MemoryPeakTracker()
     private var pollTask: Task<Void, Never>? = nil
 
     public static func defaultDiskStore() -> DiskStoreFile {
@@ -174,7 +176,33 @@ public final class StationhouseViewModel {
                 }
             }
             self.trafficSeriesByPeer = byPeer
-            self.telemetryByDevice = DemoFixtureData.telemetryByDevice()
+            let demoTelemetry = DemoFixtureData.telemetryByDevice()
+            self.telemetryByDevice = demoTelemetry
+            var seededTracker = MemoryPeakTracker()
+            for (deviceID, snapshot) in demoTelemetry {
+                seededTracker.record(deviceID: deviceID, snapshot: snapshot)
+            }
+            // Seed realistic earlier session peaks to showcase normal & elevated high-water marks
+            seededTracker.record(
+                deviceID: "dev-desk-mini",
+                snapshot: StatV2Snapshot(
+                    version: .v2,
+                    memUsedMB: 16_384,
+                    memTotalMB: 24_576,
+                    sampledAt: DemoFixtureData.referenceDate.addingTimeInterval(-900)
+                )
+            )
+            seededTracker.record(
+                deviceID: "vps-edge",
+                snapshot: StatV2Snapshot(
+                    version: .v2,
+                    memUsedMB: 3_620,
+                    memTotalMB: 4_096,
+                    sampledAt: DemoFixtureData.referenceDate.addingTimeInterval(-420)
+                )
+            )
+            self.memoryPeakTracker = seededTracker
+            self.memoryPeaksByDevice = seededTracker.allPeaks
             self.cpuHistoryByDevice = [
                 "dev-desk-mini": [14, 16, 15, 22, 19, 17, 18, 20, 18],
                 "dev-spark": [5, 7, 6, 8, 9, 6, 5, 7, 6]
@@ -720,6 +748,8 @@ public final class StationhouseViewModel {
         telemetryByDevice = telemetryByDevice.filter { liveIDs.contains($0.key) }
         scannedPortsByDeviceID = scannedPortsByDeviceID.filter { liveIDs.contains($0.key) }
         cpuHistoryByDevice = cpuHistoryByDevice.filter { liveIDs.contains($0.key) }
+        memoryPeakTracker.prune(keepingDeviceIDs: liveIDs)
+        memoryPeaksByDevice = memoryPeakTracker.allPeaks
         activityLog.prune(keepingDeviceIDs: liveIDs)
     }
 
@@ -755,12 +785,16 @@ public final class StationhouseViewModel {
         for (rawID, snap) in rawTelemetryByID {
             let canonical = mergeResult.aliasToCanonicalID[rawID] ?? deviceIDAliases[rawID] ?? rawID
             telemetryByDevice[canonical] = snap
+            memoryPeakTracker.record(deviceID: canonical, snapshot: snap)
             if let cpu = snap.cpuPercent {
                 var series = cpuHistoryByDevice[canonical] ?? []
                 series.append(Double(cpu))
                 if series.count > 24 { series.removeFirst(series.count - 24) }
                 cpuHistoryByDevice[canonical] = series
             }
+        }
+        if !rawTelemetryByID.isEmpty {
+            memoryPeaksByDevice = memoryPeakTracker.allPeaks
         }
 
         // Retain tracked offline/sleeping devices from previous cycles
@@ -834,7 +868,9 @@ public final class StationhouseViewModel {
             mdnsServicesByDeviceID[devID] = nil
             scannedPortsByDeviceID[devID] = nil
             cpuHistoryByDevice[devID] = nil
+            memoryPeakTracker.reset(deviceID: devID)
         }
+        memoryPeaksByDevice = memoryPeakTracker.allPeaks
         if selectedSiteID == id { selectedSiteID = sites.first?.id }
         persist()
     }
@@ -891,6 +927,11 @@ public final class StationhouseViewModel {
         } catch {
             lastErrorMessage = "Built-in categories cannot be removed."
         }
+    }
+
+    public func resetMemoryPeak(for deviceID: String) {
+        memoryPeakTracker.reset(deviceID: deviceID)
+        memoryPeaksByDevice = memoryPeakTracker.allPeaks
     }
 
     public func setManualOverride(deviceID: String, categoryID: String?) {
