@@ -12,10 +12,12 @@ import Network
 public struct ARPEntry: Sendable, Equatable, Hashable {
     public var ipAddress: String
     public var macAddress: String
+    public var hostname: String?
 
-    public init(ipAddress: String, macAddress: String) {
+    public init(ipAddress: String, macAddress: String, hostname: String? = nil) {
         self.ipAddress = ipAddress
         self.macAddress = macAddress
+        self.hostname = hostname
     }
 
     /// First 6 hex characters (OUI prefix) for vendor classification hints.
@@ -29,7 +31,7 @@ public struct ARPEntry: Sendable, Equatable, Hashable {
 /// any new node agent or requiring root privileges.
 public enum DeepLANProbe {
     /// Reads the live macOS kernel ARP / neighbor table via `sysctl(NET_RT_DUMP)`
-    /// (adapted from `ARPListing/ARPModel.swift`).
+    /// (adapted from `ARPListing/ARPModel.swift`), with strict bounds checks.
     public static func readARPTable() -> [ARPEntry] {
         #if canImport(Darwin)
         var result: [ARPEntry] = []
@@ -52,20 +54,28 @@ public enum DeepLANProbe {
             return p.advanced(by: max(len, 4))
         }
 
+        let headerSize = MemoryLayout<rt_msghdr>.size
+        let saMinSize = MemoryLayout<sockaddr>.size
+        let sdlDataOffset = MemoryLayout<sockaddr_dl>.offset(of: \sockaddr_dl.sdl_data) ?? 8
+
         var ptr = buf
         let end = buf.advanced(by: bufSize)
-        while ptr < end {
+        while ptr.advanced(by: headerSize) <= end {
             let msg = ptr.assumingMemoryBound(to: rt_msghdr.self).pointee
-            guard msg.rtm_msglen > 0 else { break }
+            let msgLen = Int(msg.rtm_msglen)
+            guard msgLen >= headerSize else { break }
+            let msgEnd = min(end, ptr.advanced(by: msgLen))
 
             if (msg.rtm_flags & RTF_LLINFO) != 0 {
                 var dstIP: String?
                 var gwMAC: String?
-                var saPtr = UnsafeRawPointer(ptr).advanced(by: MemoryLayout<rt_msghdr>.size)
+                var saPtr = UnsafeRawPointer(ptr).advanced(by: headerSize)
 
                 for bit in 0..<RTAX_MAX where (msg.rtm_addrs & (1 << bit)) != 0 {
+                    guard saPtr.advanced(by: saMinSize) <= msgEnd else { break }
                     let sa = saPtr.assumingMemoryBound(to: sockaddr.self).pointee
-                    if sa.sa_family == UInt8(AF_INET) && bit == RTAX_DST {
+                    if sa.sa_family == UInt8(AF_INET) && bit == RTAX_DST &&
+                        saPtr.advanced(by: MemoryLayout<sockaddr_in>.size) <= msgEnd {
                         let sin = saPtr.withMemoryRebound(to: sockaddr_in.self, capacity: 1) { $0.pointee }
                         var addr = sin.sin_addr.s_addr
                         #if _endian(little)
@@ -75,20 +85,22 @@ public enum DeepLANProbe {
                         let b = UInt8((addr >> 16) & 0xff)
                         let c = UInt8((addr >> 8) & 0xff)
                         let d = UInt8(addr & 0xff)
-                        // Skip multicast / broadcast / loopback entries
                         if a != 127 && a < 224 && d != 255 {
                             dstIP = "\(a).\(b).\(c).\(d)"
                         }
                     }
-                    if sa.sa_family == UInt8(AF_LINK) && bit == RTAX_GATEWAY {
+                    if sa.sa_family == UInt8(AF_LINK) && bit == RTAX_GATEWAY &&
+                        saPtr.advanced(by: MemoryLayout<sockaddr_dl>.size) <= msgEnd {
                         let sdl = saPtr.withMemoryRebound(to: sockaddr_dl.self, capacity: 1) { $0.pointee }
-                        if Int(sdl.sdl_alen) == 6 {
-                            let base = saPtr.advanced(by: MemoryLayout<sockaddr_dl>.offset(of: \sockaddr_dl.sdl_data)! + Int(sdl.sdl_nlen) + Int(sdl.sdl_slen))
-                            let bytes = base.assumingMemoryBound(to: UInt8.self)
+                        let offset = sdlDataOffset + Int(sdl.sdl_nlen) + Int(sdl.sdl_slen)
+                        if Int(sdl.sdl_alen) == 6 && saPtr.advanced(by: offset + 6) <= msgEnd {
+                            let bytes = saPtr.advanced(by: offset).assumingMemoryBound(to: UInt8.self)
                             gwMAC = String(format: "%02x:%02x:%02x:%02x:%02x:%02x", bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5])
                         }
                     }
-                    saPtr = advancePast(sockaddr: sa, from: saPtr)
+                    let nextPtr = advancePast(sockaddr: sa, from: saPtr)
+                    guard nextPtr > saPtr, nextPtr <= msgEnd else { break }
+                    saPtr = nextPtr
                 }
 
                 if let ip = dstIP, let mac = gwMAC, mac != "ff:ff:ff:ff:ff:ff", !seen.contains(mac) {
@@ -96,7 +108,7 @@ public enum DeepLANProbe {
                     result.append(ARPEntry(ipAddress: ip, macAddress: mac))
                 }
             }
-            ptr = ptr.advanced(by: Int(msg.rtm_msglen))
+            ptr = ptr.advanced(by: msgLen)
         }
         return result
         #else
@@ -104,32 +116,100 @@ public enum DeepLANProbe {
         #endif
     }
 
-    /// Lightweight built-in OUI prefix hints for common home-lab / smart-home vendors
+    /// Best-effort reverse DNS lookup (`NI_NAMEREQD`) for correlating ARP hosts
+    /// with Bonjour and Tailscale names during cross-protocol deduplication.
+    public static func reverseDNS(ip: String) -> String? {
+        #if canImport(Darwin)
+        var sin = sockaddr_in()
+        sin.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+        sin.sin_family = sa_family_t(AF_INET)
+        guard inet_pton(AF_INET, ip, &sin.sin_addr) == 1 else { return nil }
+
+        var hostBuffer = [CChar](repeating: 0, count: Int(NI_MAXHOST))
+        let res = withUnsafePointer(to: &sin) { ptr in
+            ptr.withMemoryRebound(to: sockaddr.self, capacity: 1) { sa in
+                getnameinfo(
+                    sa,
+                    socklen_t(MemoryLayout<sockaddr_in>.size),
+                    &hostBuffer,
+                    socklen_t(hostBuffer.count),
+                    nil,
+                    0,
+                    NI_NAMEREQD
+                )
+            }
+        }
+        guard res == 0 else { return nil }
+        let bytes = hostBuffer.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }
+        let name = String(decoding: bytes, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+        return name.isEmpty ? nil : name
+        #else
+        return nil
+        #endif
+    }
+
+    /// Built-in OUI prefix hints for common home-lab / smart-home vendors
     /// (zero external CSV required; falls back to `nil` for unknown prefixes).
     public static func vendorHint(forMAC mac: String) -> String? {
-        let prefix = String(mac.replacingOccurrences(of: ":", with: "").prefix(6).uppercased())
+        let prefix = String(mac.replacingOccurrences(of: ":", with: "")
+            .replacingOccurrences(of: "-", with: "")
+            .prefix(6)
+            .uppercased())
         let known: [String: String] = [
+            // Single-board computers
             "DCA632": "Raspberry Pi",
             "B827EB": "Raspberry Pi",
             "E45F01": "Raspberry Pi",
             "28CDC1": "Raspberry Pi",
+            "D83ADD": "Raspberry Pi",
+            // Networking
             "F09FC2": "Ubiquiti",
             "788A20": "Ubiquiti",
-            "FC ECDA": "Ubiquiti",
+            "FCECDA": "Ubiquiti",
+            "245A4C": "Ubiquiti",
+            "68D79A": "Ubiquiti",
+            "40B076": "ASUS",
+            "049226": "ASUS",
+            "50C7BF": "TP-Link",
+            "AC84C6": "TP-Link",
+            "B09575": "TP-Link",
+            "A040A0": "Netgear",
+            "28C68E": "Netgear",
+            // Smart home & IoT
             "640980": "Xiaomi",
             "7C49EB": "Xiaomi",
+            "50EC50": "Xiaomi",
             "54EF44": "Aqara",
+            "240AC4": "Espressif",
+            "30AEA4": "Espressif",
+            "18B430": "Nest",
+            "B82CA0": "Resideo",
+            "001788": "Philips Hue",
+            "44070B": "Google",
+            "F4F5D8": "Google",
+            "74C246": "Amazon",
+            "F0272D": "Amazon",
+            // Storage / NAS
             "001132": "Synology",
             "00089B": "QNAP",
-            "40B076": "ASUS",
+            "245EBE": "QNAP",
+            "6C3B6B": "TerraMaster",
+            // Media & consumer
+            "000E58": "Sonos",
+            "5CAAFD": "Sonos",
+            "949F3E": "Sonos",
+            "34AF2C": "Samsung",
+            "8CC84B": "Samsung",
+            "A823FE": "LG",
+            // Apple
             "A483E7": "Apple",
             "F01898": "Apple",
             "3C22FB": "Apple",
-            "18B430": "Nest",
-            "B82CA0": "Resideo"
+            "149877": "Apple",
+            "D0817A": "Apple",
+            "F45C89": "Apple"
         ]
         if let direct = known[prefix] { return direct }
-        // Check locally-administered bit (common for randomized iOS/macOS MACs)
         if prefix.count >= 2, let firstByte = UInt8(prefix.prefix(2), radix: 16), (firstByte & 0x02) != 0 {
             return "Private MAC"
         }
@@ -145,7 +225,7 @@ public enum DeepLANProbe {
         if set.contains("_hap._tcp") || set.contains("_matter._tcp") { return .smartHome }
         if set.contains("_miio._udp") { return .bluetoothController }
         if set.contains("_smb._tcp") || set.contains("_afpovertcp._tcp") { return .nas }
-        if set.contains("_ipp._tcp") || set.contains("_printer._tcp") { return .networkPrinterFallback }
+        if set.contains("_ipp._tcp") || set.contains("_printer._tcp") { return .hub }
         return .unknown
     }
 
@@ -245,8 +325,4 @@ public enum DeepLANProbe {
         return nil
         #endif
     }
-}
-
-private extension DeviceKind {
-    static let networkPrinterFallback: DeviceKind = .hub
 }

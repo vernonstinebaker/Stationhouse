@@ -310,6 +310,7 @@ struct DeviceCardView: View {
                     DeviceArtworkView(
                         kind: device.kind,
                         name: device.name,
+                        hardware: device.hardware,
                         isOnline: device.reachability == .online,
                         size: 98
                     )
@@ -440,7 +441,7 @@ public struct GatewayDetailSheet: View {
                         ForEach(children) { child in
                             GlassCard(cornerRadius: 14, padding: 12) {
                                 HStack(spacing: 12) {
-                                    DeviceArtworkView(kind: child.kind, name: child.name, isOnline: child.reachability == .online, size: 40)
+                                    DeviceArtworkView(kind: child.kind, name: child.name, hardware: child.hardware, isOnline: child.reachability == .online, size: 40)
                                     VStack(alignment: .leading, spacing: 2) {
                                         Text(child.name)
                                             .font(.system(size: 13, weight: .semibold, design: .rounded))

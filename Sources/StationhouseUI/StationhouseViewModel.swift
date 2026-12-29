@@ -234,6 +234,8 @@ public final class StationhouseViewModel {
     }
 
     public func refresh() async {
+        // Red-team guard: prevent overlapping concurrent refresh runs
+        guard !isRefreshing else { return }
         isRefreshing = true
         lastErrorMessage = nil
         let sampleTime = Date()
@@ -256,13 +258,15 @@ public final class StationhouseViewModel {
             telemetryByDevice[id] = snap
         }
 
-        var nextDevices: [DeviceNode] = []
+        var observations: [DiscoveryObservation] = []
+        var selfHostName: String? = nil
 
-        // 1. Live Tailscale peers (with Direct / Relay / Offline paths)
+        // 1. Live Tailscale peers (with Direct / Relay / Offline paths & TailscaleIPs)
         if let tsState = result.tailscaleState {
             switch tsState {
             case .available(let status):
                 tailscaleStatusNote = nil
+                selfHostName = status.selfPeer.hostName
                 let allPeers = [status.selfPeer] + status.peers
                 tailscalePeers = allPeers
                 trafficSeries = await liveProvider.aggregateTrafficSeries(for: allPeers)
@@ -272,7 +276,7 @@ public final class StationhouseViewModel {
                 }
 
                 for peer in allPeers {
-                    let nodeID = "ts-\(peer.id)"
+                    let isSelf = (peer.id == status.selfPeer.id)
                     let inferredKind: DeviceKind = {
                         let os = peer.os.lowercased()
                         let n = peer.hostName.lowercased()
@@ -291,23 +295,24 @@ public final class StationhouseViewModel {
                         peer.isExitNode ? "Exit Node" : nil,
                         peer.isOnline ? (peer.currentAddress != nil ? "Direct" : (peer.relay.map { "Relay \($0.uppercased())" } ?? "Relay")) : "Offline"
                     ].compactMap { $0 }
-                    let rawNode = DeviceNode(
-                        id: nodeID,
+                    var ips = peer.tailscaleIPs
+                    if let cur = peer.currentAddress, !cur.isEmpty { ips.append(cur) }
+                    observations.append(DiscoveryObservation(
+                        stableID: "ts-\(peer.id)",
                         siteID: "site-tailnet",
                         name: peer.hostName,
+                        hostnames: [peer.hostName, peer.dnsName].filter { !$0.isEmpty },
+                        ipAddresses: ips,
                         hardware: hardwareParts.joined(separator: " · "),
+                        operatingSystem: peer.os.isEmpty ? nil : peer.os,
                         kind: inferredKind,
                         reachability: peer.isOnline ? .online : .offline,
                         lastSeen: peer.isOnline ? sampleTime : nil,
                         isTrackWhenOffline: true,
-                        capabilities: [.tailscalePeer]
-                    )
-                    let classified = classifier.classify(
-                        rawNode,
-                        hints: ClassificationHints(deviceKind: inferredKind, operatingSystem: peer.os, probeSource: "tailscale", name: peer.hostName)
-                    )
-                    activityLog.record(device: classified, at: sampleTime)
-                    nextDevices.append(classified)
+                        capabilities: [.tailscalePeer],
+                        source: "tailscale",
+                        isSelfHost: isSelf
+                    ))
                 }
             case .unavailable(let reason):
                 tailscaleStatusNote = reason
@@ -317,36 +322,37 @@ public final class StationhouseViewModel {
             }
         }
 
-        // 2. Live kernel ARP / neighbor table hosts (Home LAN)
+        // 2. Live kernel ARP / neighbor table hosts (wired & Wi-Fi LAN)
         for entry in result.arpEntries {
             let vendor = DeepLANProbe.vendorHint(forMAC: entry.macAddress)
             let inferredKind: DeviceKind = {
                 if let v = vendor?.lowercased() {
-                    if v.contains("ubiquiti") || v.contains("asus") { return .router }
-                    if v.contains("synology") || v.contains("qnap") { return .nas }
+                    if v.contains("ubiquiti") || v.contains("asus") || v.contains("tp-link") || v.contains("netgear") { return .router }
+                    if v.contains("synology") || v.contains("qnap") || v.contains("terramaster") { return .nas }
                     if v.contains("raspberry") { return .singleBoardComputer }
-                    if v.contains("xiaomi") || v.contains("aqara") { return .bluetoothController }
+                    if v.contains("xiaomi") || v.contains("aqara") || v.contains("espressif") || v.contains("hue") { return .bluetoothController }
                     if v.contains("nest") || v.contains("resideo") { return .sensor }
+                    if v.contains("sonos") { return .smartSpeaker }
                 }
                 return .hub
             }()
-            let displayName = vendor.map { "\($0) (\((entry.ipAddress.split(separator: ".").last).map(String.init) ?? "LAN"))" } ?? "LAN Host .\((entry.ipAddress.split(separator: ".").last).map(String.init) ?? "?")"
-            let rawNode = DeviceNode(
-                id: "arp-\(entry.macAddress)",
+            let shortOctet = (entry.ipAddress.split(separator: ".").last).map(String.init) ?? "LAN"
+            let displayName = entry.hostname ?? vendor.map { "\($0) (.\(shortOctet))" } ?? "LAN Host .\(shortOctet)"
+            observations.append(DiscoveryObservation(
+                stableID: "arp-\(entry.macAddress)",
                 siteID: "site-local",
                 name: displayName,
+                hostnames: entry.hostname.map { [$0] } ?? [],
+                ipAddresses: [entry.ipAddress],
+                macAddresses: [entry.macAddress],
                 hardware: [entry.ipAddress, vendor].compactMap { $0 }.joined(separator: " · "),
+                vendor: vendor,
                 kind: inferredKind,
                 reachability: .online,
                 lastSeen: sampleTime,
-                isTrackWhenOffline: true
-            )
-            let classified = classifier.classify(
-                rawNode,
-                hints: ClassificationHints(deviceKind: inferredKind, vendor: vendor, probeSource: "arp", name: displayName)
-            )
-            activityLog.record(device: classified, at: sampleTime)
-            nextDevices.append(classified)
+                isTrackWhenOffline: true,
+                source: "arp"
+            ))
         }
 
         // 3. Live Bonjour / mDNS discovered services
@@ -357,47 +363,48 @@ public final class StationhouseViewModel {
         for (name, services) in bonjourByName.sorted(by: { $0.key < $1.key }) {
             let kind = DeepLANProbe.kindFromServices(services)
             let cleanServices = services.prefix(2).map { $0.replacingOccurrences(of: "._tcp", with: "").replacingOccurrences(of: "_", with: "") }.joined(separator: ", ")
-            let rawNode = DeviceNode(
-                id: "mdns-\(name.lowercased())",
+            observations.append(DiscoveryObservation(
+                stableID: "mdns-\(name.lowercased())",
                 siteID: "site-local",
                 name: name,
+                hostnames: [name],
+                mdnsServices: services,
                 hardware: "Bonjour · \(cleanServices)",
                 kind: kind,
                 reachability: .online,
                 lastSeen: sampleTime,
-                isTrackWhenOffline: true
-            )
-            let classified = classifier.classify(
-                rawNode,
-                hints: ClassificationHints(deviceKind: kind, mdnsServices: services, probeSource: "mdns", name: name)
-            )
-            activityLog.record(device: classified, at: sampleTime)
-            nextDevices.append(classified)
+                isTrackWhenOffline: true,
+                source: "mdns"
+            ))
         }
 
-        // 4. Live Local AI server node
+        // 4. Live Local AI server node (merges onto self-host peer via `isSelfHost`)
         if result.aiStatuses.contains(where: { $0.health == .healthy }) {
             let loadedNames = result.aiStatuses.flatMap(\.loadedModels).map(\.id)
-            let localNode = classifier.classify(
-                DeviceNode(
-                    id: "local-ai-host",
-                    siteID: "site-local",
-                    name: "Local AI Server",
-                    hardware: loadedNames.isEmpty ? "Metadata reachable" : "\(loadedNames.count) model(s) loaded",
-                    kind: .server,
-                    reachability: .online,
-                    lastSeen: sampleTime,
-                    isTrackWhenOffline: true,
-                    capabilities: [.localAI]
-                ),
-                hints: ClassificationHints(deviceKind: .server, probeSource: "localai")
-            )
-            activityLog.record(device: localNode, at: sampleTime)
-            nextDevices.append(localNode)
+            observations.append(DiscoveryObservation(
+                stableID: "local-ai-host",
+                siteID: "site-local",
+                name: selfHostName ?? "Local AI Server",
+                hostnames: selfHostName.map { [$0] } ?? [],
+                hardware: loadedNames.isEmpty ? "Local AI reachable" : "\(loadedNames.count) model(s) loaded",
+                kind: .server,
+                reachability: .online,
+                lastSeen: sampleTime,
+                isTrackWhenOffline: true,
+                capabilities: [.localAI],
+                source: "localai",
+                isSelfHost: true
+            ))
         }
 
-        if !nextDevices.isEmpty {
-            devices = nextDevices
+        // Cross-protocol deduplication via Union-Find
+        let merged = DeviceDeduplicator.merge(observations: observations, classifier: classifier)
+        for node in merged {
+            activityLog.record(device: node, at: sampleTime)
+        }
+
+        if !merged.isEmpty {
+            devices = merged
         }
         activityEvents = activityLog.events.reversed()
         persist()

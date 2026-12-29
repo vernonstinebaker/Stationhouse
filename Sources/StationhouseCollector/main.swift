@@ -55,6 +55,11 @@ struct StationhouseCollectorMain {
             let clientFD = accept(serverFD, &clientAddr, &clientLen)
             guard clientFD >= 0 else { continue }
 
+            // Red-team hardening: bound client socket I/O to 2s so slowloris cannot stall accept loop
+            var timeout = timeval(tv_sec: 2, tv_usec: 0)
+            setsockopt(clientFD, SOL_SOCKET, SO_RCVTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size))
+            setsockopt(clientFD, SOL_SOCKET, SO_SNDTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size))
+
             var buffer = [UInt8](repeating: 0, count: 4096)
             let bytesRead = read(clientFD, &buffer, buffer.count)
             if bytesRead > 0 {

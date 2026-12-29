@@ -72,9 +72,12 @@ public enum ControlError: Error, Equatable, Sendable {
 /// Defaults to dry-run execution and audits every single attempt (accepted or rejected).
 /// Read-only endpoints (`CollectorAPI`, `LocalAIProbe`, `LANProber`) hold no reference to this type.
 public actor AuthenticatedControlExecutor {
+    public let maxAuditEntries: Int
     public private(set) var auditLog: [ControlAuditEntry] = []
 
-    public init() {}
+    public init(maxAuditEntries: Int = 500) {
+        self.maxAuditEntries = max(1, maxAuditEntries)
+    }
 
     public func executeDryRun(
         request: ControlRequest,
@@ -116,6 +119,9 @@ public actor AuthenticatedControlExecutor {
             rejectionReason: reason
         )
         auditLog.append(entry)
+        if auditLog.count > maxAuditEntries {
+            auditLog.removeFirst(auditLog.count - maxAuditEntries)
+        }
         return entry
     }
 }

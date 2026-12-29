@@ -42,6 +42,12 @@ let package = Package(
             dependencies: ["StationhouseKit"],
             path: "Tests/StationhouseKitTests",
             swiftSettings: [.swiftLanguageMode(.v6)]
+        ),
+        .testTarget(
+            name: "StationhouseUITests",
+            dependencies: ["StationhouseKit", "StationhouseUI"],
+            path: "Tests/StationhouseUITests",
+            swiftSettings: [.swiftLanguageMode(.v6)]
         )
     ]
 )

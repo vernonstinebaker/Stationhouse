@@ -15,6 +15,7 @@ public struct TailscalePeer: Identifiable, Codable, Sendable, Equatable, Hashabl
     public var isActive: Bool
     public var currentAddress: String?
     public var relay: String?
+    public var tailscaleIPs: [String]
     public var rxBytes: UInt64
     public var txBytes: UInt64
     public var isExitNode: Bool
@@ -29,6 +30,7 @@ public struct TailscalePeer: Identifiable, Codable, Sendable, Equatable, Hashabl
         isActive: Bool = false,
         currentAddress: String? = nil,
         relay: String? = nil,
+        tailscaleIPs: [String] = [],
         rxBytes: UInt64 = 0,
         txBytes: UInt64 = 0,
         isExitNode: Bool = false,
@@ -42,6 +44,7 @@ public struct TailscalePeer: Identifiable, Codable, Sendable, Equatable, Hashabl
         self.isActive = isActive
         self.currentAddress = currentAddress
         self.relay = relay
+        self.tailscaleIPs = tailscaleIPs
         self.rxBytes = rxBytes
         self.txBytes = txBytes
         self.isExitNode = isExitNode
@@ -81,6 +84,7 @@ public struct TailscaleStatus: Codable, Sendable, Equatable {
             let Active: Bool?
             let CurAddr: String?
             let Relay: String?
+            let TailscaleIPs: [String]?
             let RxBytes: UInt64?
             let TxBytes: UInt64?
             let ExitNode: Bool?
@@ -96,6 +100,7 @@ public struct TailscaleStatus: Codable, Sendable, Equatable {
                     isActive: Active ?? false,
                     currentAddress: (CurAddr?.isEmpty == false) ? CurAddr : nil,
                     relay: (Relay?.isEmpty == false) ? Relay : nil,
+                    tailscaleIPs: TailscaleIPs ?? [],
                     rxBytes: RxBytes ?? 0,
                     txBytes: TxBytes ?? 0,
                     isExitNode: ExitNode ?? false,

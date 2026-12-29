@@ -132,12 +132,19 @@ public actor LiveDataProvider {
         }()
         async let aiTask = aiProbe.probeAll(aiEndpoints, now: now)
         async let bonjourTask = DeepLANProbe.browseBonjour(timeoutSeconds: 1.4)
-        let arpEntries = DeepLANProbe.readARPTable()
+        var arpEntries = DeepLANProbe.readARPTable()
 
         let tsState = await tsTask
         let probedAI = await aiTask
         let bonjourRecords = await bonjourTask
         let aiStatuses = probedAI.filter { $0.health != .unreachable || $0.endpointID == "local-mlx" }
+
+        // Best-effort reverse DNS on up to 16 ARP entries for cross-protocol dedup
+        for i in arpEntries.indices.prefix(16) {
+            if let resolved = DeepLANProbe.reverseDNS(ip: arpEntries[i].ipAddress) {
+                arpEntries[i].hostname = resolved
+            }
+        }
 
         var telemetry: [String: StatV2Snapshot] = [:]
         let parser = StatV2Parser()

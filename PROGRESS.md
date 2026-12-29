@@ -44,3 +44,10 @@
 - Added `scripts/build_app_bundle.sh` (embeds frameworks, `AppIcon.icns`, version stamp, verifies `codesign --verify --deep --strict`).
 - Verified launching and running cleanly on both this Mac (`Mac16,11`, macOS 27.4) and `vdsmacbookair` (macOS 27.4, arm64) with zero crashes.
 - Updated `README.md` and `NEEDS_HUMAN.md`.
+
+## 2026-12-29 — Cross-protocol deduplication, 31-profile artwork, red-team hardening & 97.27% coverage
+- Added `DeviceDeduplicator` (Union-Find over `stableID`, `mac`, non-loopback `ip`, normalized hostname, `isSelfHost`) and `TailscalePeer.tailscaleIPs` + reverse DNS (`getnameinfo`) so wired/Wi-Fi/Bonjour/Tailscale/Local AI collapse into one device card while preserving manual overrides.
+- Added `DeviceArtworkProfile` / `DeviceArtworkMatcher` (31 specific hardware profiles) and updated `DeviceArtworkView` with distinct shaded illustrations for every profile.
+- Red-team audit logged in `REDTEAM.md` and fixed: collector 2s socket timeouts (`SO_RCVTIMEO`/`SO_SNDTIMEO`), ARP `sysctl` strict bounds checks, OUI typo `"FC ECDA"` -> `"FCECDA"` + expanded vendor table, bounded `AuthenticatedControlExecutor.auditLog` (500 FIFO), and concurrent `refresh()` guard.
+- Expanded tests across `StationhouseKitTests` (127 test functions) and new `StationhouseUITests` (11 test functions), pushing `StationhouseKit` line coverage from **91.01% → 97.27%** (region 80.74% → 90.53%, function 82.35% → 90.72%).
+- Refreshed screenshots, regenerated `Stationhouse.xcodeproj`, rebuilt `Stationhouse.app`, and redeployed to both Macs.
