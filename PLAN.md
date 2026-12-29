@@ -13,7 +13,7 @@ as done.
 | Next step | Ready for live-hardware items listed in `NEEDS_HUMAN.md` |
 | Last verified commit | See `git log -1` |
 | Build/Test gate | `swift build && swift test`; `xcodebuild` macOS Release & iOS Simulator gates |
-| Last verification | 2026-12-29: `DeviceReconciler` duplicate fix + Hide Offline filter — 182 tests passing (95.89% `StationhouseKit` line coverage), 0 warnings; dual-Mac live verified (`99 → 62` devices, `37 → 1` dup group) |
+| Last verification | 2026-12-29: Shared Tailscale path classifier (`This device`, `Direct`, `Peer relay`, `DERP`, `Idle`, `Offline`) — 185 tests passing (95.68% `StationhouseKit` line coverage), 0 warnings; dual-Mac live verified |
 | Files currently dirty | None expected after final commit |
 | Blockers | None (live hardware/pairing deferred to `NEEDS_HUMAN.md`) |
 

@@ -60,42 +60,43 @@ public struct AgentsView: View {
                     VStack(spacing: 10) {
                         ForEach(viewModel.tailscalePeers) { peer in
                             GlassCard(cornerRadius: 14, padding: 14) {
-                                HStack(spacing: 12) {
-                                    StatusDot(
-                                        color: peer.isOnline ? StationhousePalette.statusColor(for: .online) : StationhousePalette.statusColor(for: .offline),
-                                        size: 9,
-                                        glow: peer.isOnline
-                                    )
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        HStack(spacing: 6) {
-                                            Text(peer.hostName)
-                                                .font(.system(size: 14, weight: .semibold, design: .rounded))
-                                            if peer.isExitNode {
-                                                TagBadge("Exit Node", tint: StationhousePalette.accent)
+                                VStack(spacing: 8) {
+                                    HStack(spacing: 12) {
+                                        StatusDot(
+                                            color: peer.isOnline ? StationhousePalette.statusColor(for: .online) : StationhousePalette.statusColor(for: .offline),
+                                            size: 9,
+                                            glow: peer.isOnline
+                                        )
+                                        VStack(alignment: .leading, spacing: 2) {
+                                            HStack(spacing: 6) {
+                                                Text(peer.hostName)
+                                                    .font(.system(size: 14, weight: .semibold, design: .rounded))
+                                                if peer.isExitNode {
+                                                    TagBadge("Exit Node", tint: StationhousePalette.accent)
+                                                }
                                             }
+                                            Text(peer.os.isEmpty ? "Unknown OS" : peer.os)
+                                                .font(.caption)
+                                                .foregroundStyle(.secondary)
                                         }
-                                        Text(peer.os.isEmpty ? "Unknown OS" : peer.os)
-                                            .font(.caption)
-                                            .foregroundStyle(.secondary)
+                                        Spacer()
+                                        VStack(alignment: .trailing, spacing: 2) {
+                                            Text("Rx \(DashboardFormatting.formatByteCount(peer.rxBytes)) · Tx \(DashboardFormatting.formatByteCount(peer.txBytes))")
+                                                .font(.system(size: 11, weight: .medium, design: .rounded))
+                                                .monospacedDigit()
+                                                .foregroundStyle(.secondary)
+                                            pathBadge(peer.path)
+                                        }
                                     }
-                                    Spacer()
-                                    VStack(alignment: .trailing, spacing: 2) {
-                                        Text("Rx \(DashboardFormatting.formatByteCount(peer.rxBytes)) · Tx \(DashboardFormatting.formatByteCount(peer.txBytes))")
-                                            .font(.system(size: 11, weight: .medium, design: .rounded))
-                                            .monospacedDigit()
-                                            .foregroundStyle(.secondary)
-                                        pathBadge(peer.path)
+                                    if peer.isOnline,
+                                       let samples = viewModel.trafficSeriesByPeer[peer.id],
+                                       samples.count >= 2 {
+                                        SparklineView(
+                                            values: samples.map(\.rxBytesPerSecond),
+                                            strokeColor: StationhousePalette.accentBright,
+                                            height: 22
+                                        )
                                     }
-                                }
-                                if peer.isOnline,
-                                   let samples = viewModel.trafficSeriesByPeer[peer.id],
-                                   samples.count >= 2 {
-                                    SparklineView(
-                                        values: samples.map(\.rxBytesPerSecond),
-                                        strokeColor: StationhousePalette.accentBright,
-                                        height: 22
-                                    )
-                                    .padding(.top, 4)
                                 }
                             }
                         }
@@ -109,12 +110,18 @@ public struct AgentsView: View {
     @ViewBuilder
     private func pathBadge(_ path: TailscalePeerPath) -> some View {
         switch path {
+        case .thisDevice:
+            StatusPill(path.displayLabel, color: StationhousePalette.accentBright)
         case .direct:
-            StatusPill("Direct", color: StationhousePalette.statusColor(for: .online))
-        case .relay(let region):
-            StatusPill("Relay · \(region.uppercased())", color: StationhousePalette.statusColor(for: .sleeping))
+            StatusPill(path.displayLabel, color: StationhousePalette.statusColor(for: .online))
+        case .peerRelay:
+            StatusPill(path.displayLabel, color: StationhousePalette.accent)
+        case .derp:
+            StatusPill(path.displayLabel, color: StationhousePalette.statusColor(for: .sleeping))
+        case .idle:
+            StatusPill(path.displayLabel, color: .secondary)
         case .offline:
-            StatusPill("Offline", color: StationhousePalette.statusColor(for: .offline))
+            StatusPill(path.displayLabel, color: StationhousePalette.statusColor(for: .offline))
         }
     }
 }

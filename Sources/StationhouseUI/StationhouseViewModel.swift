@@ -458,7 +458,7 @@ public final class StationhouseViewModel {
                     let hardwareParts = [
                         peer.os.isEmpty ? nil : peer.os,
                         peer.isExitNode ? "Exit Node" : nil,
-                        peer.isOnline ? (peer.currentAddress != nil ? "Direct" : (peer.relay.map { "Relay \($0.uppercased())" } ?? "Relay")) : "Offline"
+                        peer.path.displayLabel
                     ].compactMap { $0 }
                     var ips = peer.tailscaleIPs
                     if let cur = peer.currentAddress, !cur.isEmpty { ips.append(cur) }

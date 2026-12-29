@@ -297,9 +297,9 @@ public struct DevicesView: View {
                                                     .font(.system(size: 12, weight: .semibold, design: .rounded))
                                                     .lineLimit(1)
                                                 Spacer()
-                                                Text(pathLabel(peer.path))
+                                                Text(peer.path.displayLabel)
                                                     .font(.system(size: 10, weight: .medium))
-                                                    .foregroundStyle(.secondary)
+                                                    .foregroundStyle(peer.path == .thisDevice ? StationhousePalette.accentBright : .secondary)
                                             }
                                             HStack {
                                                 VStack(alignment: .leading, spacing: 0) {
@@ -419,14 +419,6 @@ public struct DevicesView: View {
                     }
                 }
             }
-        }
-    }
-
-    private func pathLabel(_ path: TailscalePeerPath) -> String {
-        switch path {
-        case .direct: "Direct"
-        case .relay(let r): "Relay · \(r.uppercased())"
-        case .offline: "Offline"
         }
     }
 
@@ -571,8 +563,11 @@ struct DeviceCardView: View {
         if device.reachability == .offline { return "Offline" }
         if device.reachability == .sleeping { return "Sleeping" }
         if let hw = device.hardware {
+            if hw.contains("This device") { return "This device" }
             if hw.contains("Direct") { return "Direct" }
-            if hw.contains("Relay") { return "Relay" }
+            if hw.contains("Peer relay") { return "Peer relay" }
+            if hw.contains("DERP") { return "DERP" }
+            if hw.contains("Idle") { return "Idle" }
             if hw.contains("Bonjour") { return "Home LAN" }
         }
         return device.siteID == "site-local" ? "Home LAN" : "Online"

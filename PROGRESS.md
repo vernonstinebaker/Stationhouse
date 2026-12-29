@@ -114,3 +114,9 @@
 - Renamed built-in `Home` category display name to `Smart Home` (keeping `id: "home"` unchanged; auto-migrates existing live store labels).
 - Added `ScrollViewReader` scroll-to-top reset when switching categories or sites, plus contextual empty-state titles and quick recovery buttons (`Clear Search`, `Show Offline`, `Show All Sites`).
 - Verified: **183 tests passing** (`152` kit + `31` UI), 0 warnings; visually inspected updated `devices-dark.png` and `devices-light.png`.
+
+## 2026-12-29 — Shared Tailscale peer path classifier (`This device` / `Direct` / `Peer relay` / `DERP` / `Idle` / `Offline`)
+- Expanded `TailscalePeerPath` in `Sources/StationhouseKit/TailscaleStatus.swift` with `.thisDevice`, `.direct`, `.peerRelay(String)`, `.derp(String)`, `.idle`, and `.offline` plus a single `displayLabel` property used across all views (`"This device"`, `"Direct"`, `"Peer relay · <host>"`, `"DERP · <REGION>"`/`"DERP"`, `"Idle"`, `"Offline"`).
+- Decoded `PeerRelay` on `TailscalePeer`, added `extractHost(fromPeerRelay:)`, and resolved matching peer hostnames inside `TailscaleStatus.decode(from:)`. Marked `Self` with `isSelf = true`.
+- Wired `peer.path.displayLabel` into `StationhouseViewModel`, `DevicesView` (removed duplicate `pathLabel`), and `AgentsAndAIViews` (also fixed `GlassCard` wrapping so each peer's sparkline sits inside the same card).
+- Verified: **185 tests passing** (`154` kit + `31` UI), 0 warnings, **95.68% line coverage** on `StationhouseKit` (`2789/2915` lines); inspected updated `agents-dark.png` and `devices-dark.png`.

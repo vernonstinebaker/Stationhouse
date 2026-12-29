@@ -229,7 +229,7 @@ public enum DemoFixtureData {
 
     public static func tailscalePeers() -> [TailscalePeer] {
         [
-            TailscalePeer(id: "node-desk", hostName: "desk-mini", os: "macOS", isOnline: true, isActive: true, currentAddress: "198.51.100.10:41641", relay: "lax", rxBytes: 84_500_000, txBytes: 42_100_000),
+            TailscalePeer(id: "node-desk", hostName: "desk-mini", os: "macOS", isOnline: true, isActive: false, currentAddress: nil, relay: "lax", isSelf: true, rxBytes: 84_500_000, txBytes: 42_100_000),
             TailscalePeer(id: "node-spark", hostName: "compute-node", os: "linux", isOnline: true, isActive: true, currentAddress: "198.51.100.12:41641", relay: "lax", rxBytes: 215_000_000, txBytes: 128_000_000, isExitNodeOption: true),
             TailscalePeer(id: "node-vps", hostName: "cloud-relay", os: "linux", isOnline: true, isActive: true, currentAddress: nil, relay: "sin", rxBytes: 63_200_000, txBytes: 51_900_000, isExitNode: true, isExitNodeOption: true),
             TailscalePeer(id: "node-air", hostName: "travel-air", os: "macOS", isOnline: false, isActive: false, currentAddress: nil, relay: nil, rxBytes: 9_100_000, txBytes: 4_800_000)
