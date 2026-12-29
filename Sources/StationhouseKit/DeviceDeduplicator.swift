@@ -66,9 +66,38 @@ public struct DiscoveryObservation: Sendable, Equatable {
     }
 }
 
+/// Output from `DeviceDeduplicator.mergeWithMetadata`.
+public struct DeviceMergeResult: Sendable, Equatable {
+    public var nodes: [DeviceNode]
+    public var ipAddressesByDeviceID: [String: [String]]
+    public var mdnsServicesByDeviceID: [String: [String]]
+    /// Updated full alias table (`observation stableID` -> canonical `device.id`).
+    public var updatedAliases: [String: String]
+    /// Mapping for observations seen in this cycle (`observation stableID` -> canonical `device.id`).
+    public var aliasToCanonicalID: [String: String]
+    /// Overrides migrated when a secondary observation ID consolidated into a canonical ID.
+    public var migratedOverrides: [String: String]
+
+    public init(
+        nodes: [DeviceNode] = [],
+        ipAddressesByDeviceID: [String: [String]] = [:],
+        mdnsServicesByDeviceID: [String: [String]] = [:],
+        updatedAliases: [String: String] = [:],
+        aliasToCanonicalID: [String: String] = [:],
+        migratedOverrides: [String: String] = [:]
+    ) {
+        self.nodes = nodes
+        self.ipAddressesByDeviceID = ipAddressesByDeviceID
+        self.mdnsServicesByDeviceID = mdnsServicesByDeviceID
+        self.updatedAliases = updatedAliases
+        self.aliasToCanonicalID = aliasToCanonicalID
+        self.migratedOverrides = migratedOverrides
+    }
+}
+
 /// Deduplicates and merges devices discovered across multiple interfaces and
 /// protocols (wired Ethernet, Wi-Fi, Bonjour/mDNS, Tailscale, telemetry, and
-/// Local AI) using transitive union-find matching on stable identity keys.
+/// Local AI) using site-scoped transitive union-find matching and canonical IDs.
 public enum DeviceDeduplicator {
     /// Parses a Bonjour/mDNS instance name to extract any `<12-hex-MAC>@` prefix
     /// (used by `_raop._tcp` AirPlay Audio) and strip trailing service/collision
@@ -118,9 +147,6 @@ public enum DeviceDeduplicator {
     }
 
     /// Normalizes a hostname or Bonjour instance name for cross-protocol matching.
-    /// Strips `<MAC>@` RAOP prefixes, `(SMB)` service suffixes, `.local`, `.lan`,
-    /// `.home`, `.home.arpa`, `.example.invalid`, `.invalid`, `.ts.net`, trailing
-    /// dots, and punctuation/whitespace.
     public static func canonicalHostname(_ raw: String) -> String? {
         var s = parseBonjourInstanceName(raw).cleanName.lowercased()
         while s.hasSuffix(".") { s.removeLast() }
@@ -164,6 +190,17 @@ public enum DeviceDeduplicator {
         return hostPart.lowercased()
     }
 
+    /// Maps `site-local` and `site-tailnet` into a shared local-mesh bucket so
+    /// the local Tailscale peer merges with local ARP/Bonjour/Local AI, while
+    /// keeping every other site isolated so identical private IPs across two
+    /// different homes never merge.
+    public static func siteBucket(for siteID: String) -> String {
+        if siteID == "site-local" || siteID == "site-tailnet" {
+            return "local-mesh"
+        }
+        return "site:\(siteID)"
+    }
+
     /// Merges multi-protocol observations into deduplicated `DeviceNode` values.
     public static func merge(
         observations: [DiscoveryObservation],
@@ -172,13 +209,17 @@ public enum DeviceDeduplicator {
         mergeWithMetadata(observations: observations, classifier: classifier).nodes
     }
 
-    /// Merges multi-protocol observations and also returns unioned IP addresses
-    /// and Bonjour/mDNS service types keyed by each merged device's stable ID.
+    /// Merges multi-protocol observations with canonical stable IDs, alias
+    /// migration, control opt-in reapplication, and unioned IP/mDNS metadata.
     public static func mergeWithMetadata(
         observations: [DiscoveryObservation],
-        classifier: DeviceClassifier = DeviceClassifier()
-    ) -> (nodes: [DeviceNode], ipAddressesByDeviceID: [String: [String]], mdnsServicesByDeviceID: [String: [String]]) {
-        guard !observations.isEmpty else { return ([], [:], [:]) }
+        classifier: DeviceClassifier = DeviceClassifier(),
+        existingAliases: [String: String] = [:],
+        controlOptIns: [String: ControlCapability] = [:]
+    ) -> DeviceMergeResult {
+        guard !observations.isEmpty else {
+            return DeviceMergeResult(updatedAliases: existingAliases)
+        }
 
         var parent = Array(0..<observations.count)
         func find(_ i: Int) -> Int {
@@ -204,18 +245,19 @@ public enum DeviceDeduplicator {
         }
 
         for (idx, obs) in observations.enumerated() {
-            registerKey("id:\(obs.stableID)", for: idx)
+            let bucket = siteBucket(for: obs.siteID)
+            registerKey("\(bucket)|id:\(obs.stableID)", for: idx)
             if obs.isSelfHost {
-                registerKey("self-host", for: idx)
+                registerKey("\(bucket)|self-host", for: idx)
             }
             for mac in obs.macAddresses {
-                if let c = canonicalMAC(mac) { registerKey("mac:\(c)", for: idx) }
+                if let c = canonicalMAC(mac) { registerKey("\(bucket)|mac:\(c)", for: idx) }
             }
             for ip in obs.ipAddresses {
-                if let c = canonicalIP(ip) { registerKey("ip:\(c)", for: idx) }
+                if let c = canonicalIP(ip) { registerKey("\(bucket)|ip:\(c)", for: idx) }
             }
             for host in obs.hostnames + [obs.name] {
-                if let c = canonicalHostname(host) { registerKey("host:\(c)", for: idx) }
+                if let c = canonicalHostname(host) { registerKey("\(bucket)|host:\(c)", for: idx) }
             }
         }
 
@@ -227,11 +269,33 @@ public enum DeviceDeduplicator {
         var mergedNodes: [DeviceNode] = []
         var ipMap: [String: [String]] = [:]
         var mdnsMap: [String: [String]] = [:]
+        var updatedAliases = existingAliases
+        var cycleMap: [String: String] = [:]
+        var migratedOverrides: [String: String] = [:]
+
         mergedNodes.reserveCapacity(groups.count)
         for root in groups.keys.sorted() {
             guard let group = groups[root], !group.isEmpty else { continue }
-            let node = mergeGroup(group, classifier: classifier)
+            let resolved = mergeGroup(
+                group,
+                classifier: classifier,
+                existingAliases: existingAliases,
+                controlOptIns: controlOptIns
+            )
+            let node = resolved.node
             mergedNodes.append(node)
+
+            for obs in group {
+                updatedAliases[obs.stableID] = node.id
+                cycleMap[obs.stableID] = node.id
+            }
+            updatedAliases[node.id] = node.id
+            cycleMap[node.id] = node.id
+
+            if let overrideCat = node.manualCategoryOverride {
+                migratedOverrides[node.id] = overrideCat
+            }
+
             var ips: [String] = []
             var seenIPs: Set<String> = []
             var services: Set<String> = []
@@ -248,13 +312,56 @@ public enum DeviceDeduplicator {
             if !services.isEmpty { mdnsMap[node.id] = services.sorted() }
         }
 
-        let sorted = mergedNodes.sorted { ($0.effectiveCategory, $0.name) < ($1.effectiveCategory, $1.name) }
-        return (sorted, ipMap, mdnsMap)
+        let sorted = mergedNodes.sorted { ($0.effectiveCategory, $0.name, $0.id) < ($1.effectiveCategory, $1.name, $1.id) }
+        return DeviceMergeResult(
+            nodes: sorted,
+            ipAddressesByDeviceID: ipMap,
+            mdnsServicesByDeviceID: mdnsMap,
+            updatedAliases: updatedAliases,
+            aliasToCanonicalID: cycleMap,
+            migratedOverrides: migratedOverrides
+        )
     }
 
-    private static func mergeGroup(_ group: [DiscoveryObservation], classifier: DeviceClassifier) -> DeviceNode {
+    private static func isLocallyAdministeredMAC(_ hex: String) -> Bool {
+        guard hex.count >= 2, let byte = UInt8(hex.prefix(2), radix: 16) else { return false }
+        return (byte & 0x02) != 0
+    }
+
+    private static func chooseCanonicalID(
+        for group: [DiscoveryObservation],
+        ranked: [DiscoveryObservation],
+        existingAliases: [String: String]
+    ) -> String {
+        // 1. Reuse any previously persisted canonical ID matched by an alias
+        for obs in ranked {
+            if let existing = existingAliases[obs.stableID] {
+                return existing
+            }
+        }
+        // 2. Prefer deterministic non-private MAC-derived canonical ID when available
+        let sortedMACs = group.flatMap(\.macAddresses)
+            .compactMap(canonicalMAC)
+            .sorted()
+        if let globalMAC = sortedMACs.first(where: { !isLocallyAdministeredMAC($0) }) {
+            return "mac-\(globalMAC)"
+        }
+        if let anyMAC = sortedMACs.first {
+            return "mac-\(anyMAC)"
+        }
+        // 3. Fallback to highest-priority observation's stableID
+        return ranked[0].stableID
+    }
+
+    private static func mergeGroup(
+        _ group: [DiscoveryObservation],
+        classifier: DeviceClassifier,
+        existingAliases: [String: String],
+        controlOptIns: [String: ControlCapability]
+    ) -> (node: DeviceNode, canonicalID: String) {
         let ranked = group.sorted { sourcePriority($0.source) < sourcePriority($1.source) }
         let primary = ranked[0]
+        let canonicalID = chooseCanonicalID(for: group, ranked: ranked, existingAliases: existingAliases)
 
         let bestName = ranked.first(where: { !$0.name.hasPrefix("LAN Host") && $0.name != "Local AI Server" })?.name ?? primary.name
         let bestKind = group.map(\.kind).max { kindSpecificity($0) < kindSpecificity($1) } ?? .unknown
@@ -283,6 +390,16 @@ public enum DeviceDeduplicator {
             }
         }
 
+        // Reapply persisted control opt-in across canonical ID and observation aliases
+        let allIDs = [canonicalID] + group.map(\.stableID)
+        for candidateID in allIDs {
+            if let savedControl = controlOptIns[candidateID] {
+                bestControl = savedControl
+                capabilities.insert(.controllable)
+                break
+            }
+        }
+
         let hardwareParts: [String] = {
             var parts: [String] = []
             if let hw = ranked.compactMap(\.hardware).first(where: { !$0.isEmpty }) {
@@ -301,7 +418,8 @@ public enum DeviceDeduplicator {
             return parts
         }()
 
-        let manualOverride = group.compactMap { classifier.manualOverrides[$0.stableID] }.first
+        // Resolve manual override across canonical ID and every observation ID in the group
+        let manualOverride = allIDs.compactMap { classifier.manualOverrides[$0] }.first(where: { classifier.category(id: $0) != nil })
 
         let hints = ClassificationHints(
             deviceKind: bestKind,
@@ -312,12 +430,10 @@ public enum DeviceDeduplicator {
             name: bestName
         )
 
-        // Prefer local LAN siteID when merged across Tailscale + LAN so local devices
-        // remain visible in Home LAN while `.tailscalePeer` keeps them visible in Tailnet.
         let resolvedSiteID = group.contains(where: { $0.siteID == "site-local" }) ? "site-local" : primary.siteID
 
         var node = DeviceNode(
-            id: primary.stableID,
+            id: canonicalID,
             siteID: resolvedSiteID,
             parentID: parentID,
             name: bestName,
@@ -334,7 +450,7 @@ public enum DeviceDeduplicator {
         if let manualOverride, classifier.category(id: manualOverride) != nil {
             node.manualCategoryOverride = manualOverride
         }
-        return node
+        return (node, canonicalID)
     }
 
     private static func sourcePriority(_ source: String) -> Int {

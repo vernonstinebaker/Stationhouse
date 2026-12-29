@@ -1,5 +1,9 @@
 import Foundation
 
+public enum StoreLoadError: Error, Sendable, Equatable {
+    case corruptFile(backupURL: URL?, underlyingDescription: String)
+}
+
 /// Abstraction over persistent storage so tests can run in memory.
 public protocol StorePersisting: Sendable {
     func load() throws -> StationhouseStore
@@ -7,6 +11,8 @@ public protocol StorePersisting: Sendable {
 }
 
 /// Atomic JSON file persistence for `StationhouseStore`.
+/// Distinguishes missing files (returns `.empty()`) from decode failures
+/// (moves the corrupt file aside with a timestamp and throws `StoreLoadError.corruptFile`).
 public struct DiskStoreFile: StorePersisting, Sendable {
     public let url: URL
 
@@ -15,11 +21,35 @@ public struct DiskStoreFile: StorePersisting, Sendable {
     }
 
     public func load() throws -> StationhouseStore {
-        guard FileManager.default.fileExists(atPath: url.path) else {
+        let fm = FileManager.default
+        guard fm.fileExists(atPath: url.path) else {
             return StationhouseStore.empty()
         }
         let data = try Data(contentsOf: url)
-        return try StationhouseStore.decoded(from: data)
+        do {
+            return try StationhouseStore.decoded(from: data)
+        } catch {
+            let stamp = Self.compactTimestamp()
+            let base = url.deletingPathExtension().lastPathComponent
+            let ext = url.pathExtension.isEmpty ? "json" : url.pathExtension
+            let backupURL = url.deletingLastPathComponent()
+                .appendingPathComponent("\(base).corrupt-\(stamp).\(ext)")
+            var movedURL: URL? = nil
+            do {
+                if fm.fileExists(atPath: backupURL.path) {
+                    try fm.removeItem(at: backupURL)
+                }
+                try fm.moveItem(at: url, to: backupURL)
+                movedURL = backupURL
+            } catch {
+                // Keep original path intact if move fails
+                movedURL = nil
+            }
+            throw StoreLoadError.corruptFile(
+                backupURL: movedURL,
+                underlyingDescription: error.localizedDescription
+            )
+        }
     }
 
     public func save(_ store: StationhouseStore) throws {
@@ -27,6 +57,14 @@ public struct DiskStoreFile: StorePersisting, Sendable {
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let data = try store.encodedJSON()
         try data.write(to: url, options: [.atomic])
+    }
+
+    private static func compactTimestamp() -> String {
+        let fmt = DateFormatter()
+        fmt.locale = Locale(identifier: "en_US_POSIX")
+        fmt.timeZone = TimeZone(secondsFromGMT: 0)
+        fmt.dateFormat = "yyyyMMdd'T'HHmmss'Z'"
+        return fmt.string(from: Date())
     }
 }
 

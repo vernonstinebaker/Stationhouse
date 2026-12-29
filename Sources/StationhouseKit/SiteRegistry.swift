@@ -85,7 +85,11 @@ public struct SiteRegistry: Sendable, Equatable {
         for device in directDevices {
             var node = device
             if let classifier {
-                node = classifier.classify(node, hints: ClassificationHints(deviceKind: node.kind, name: node.name))
+                if let manual = classifier.manualOverrides[node.id], classifier.category(id: manual) != nil {
+                    node.manualCategoryOverride = manual
+                } else if classifier.category(id: node.autoCategory) == nil {
+                    node = classifier.classify(node, hints: ClassificationHints(deviceKind: node.kind, name: node.name))
+                }
             }
             if !collected.contains(where: { $0.id == node.id }) {
                 collected.append(node)

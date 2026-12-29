@@ -400,7 +400,7 @@ struct DeviceCardView: View {
                     Spacer(minLength: 0)
 
                     // Live telemetry / latency / last-seen footer
-                    if let telemetry {
+                    if Self.shouldDisplayLiveTelemetry(telemetry, for: device, at: now), let telemetry {
                         VStack(alignment: .leading, spacing: 6) {
                             HStack(spacing: 10) {
                                 metricInline("CPU", DashboardFormatting.formatPercent(telemetry.cpuPercent))
@@ -412,7 +412,7 @@ struct DeviceCardView: View {
                                 utilizationBar(percent: telemetry.gpuPercent, tint: .orange)
                             }
                         }
-                    } else if let latencyMS {
+                    } else if let latencyMS, device.reachability == .online {
                         HStack(spacing: 6) {
                             Text(String(format: "RTT %.1f ms", latencyMS))
                                 .font(.system(size: 11, weight: .semibold, design: .rounded))
@@ -426,6 +426,11 @@ struct DeviceCardView: View {
                                     .foregroundStyle(.tertiary)
                             }
                         }
+                    } else if let telemetry, telemetry.isStale(at: now, threshold: 30) {
+                        Text("Telemetry stale · \(DashboardFormatting.lastSeenText(for: device, relativeTo: now) ?? "Offline")")
+                            .font(.system(size: 11, weight: .medium))
+                            .monospacedDigit()
+                            .foregroundStyle(.orange)
                     } else if let lastSeen = DashboardFormatting.lastSeenText(for: device, relativeTo: now) {
                         Text("\(ReachabilityBadge.label(for: device.reachability)) · Seen \(lastSeen)")
                             .font(.system(size: 11, weight: .medium))
@@ -443,6 +448,16 @@ struct DeviceCardView: View {
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(device.name), \(ReachabilityBadge.label(for: device.reachability))")
+    }
+
+    public static func shouldDisplayLiveTelemetry(
+        _ snapshot: StatV2Snapshot?,
+        for device: DeviceNode,
+        at now: Date,
+        staleThreshold: TimeInterval = 30
+    ) -> Bool {
+        guard device.reachability == .online, let snapshot else { return false }
+        return !snapshot.isStale(at: now, threshold: staleThreshold)
     }
 
     private var topBadgeText: String {

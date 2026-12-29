@@ -16,6 +16,11 @@ public struct SiteSwitcherItem: Identifiable, Sendable, Equatable, Hashable {
     }
 }
 
+public enum SiteValidationError: Error, Sendable, Equatable {
+    case emptyName
+    case invalidCollectorURL(String)
+}
+
 public struct SiteEditorDraft: Sendable, Equatable {
     public var isEditing: Bool
     public var id: String
@@ -62,15 +67,31 @@ public struct SiteEditorDraft: Sendable, Equatable {
         )
     }
 
-    public func makeSite(sortOrder: Int) -> Site {
+    /// Validates `collectorURLText`: empty is allowed (direct/no-collector site),
+    /// non-empty must be an `http` or `https` URL with a non-empty host.
+    public func validateCollectorURL() -> Result<URL?, SiteValidationError> {
         let trimmed = collectorURLText.trimmingCharacters(in: .whitespacesAndNewlines)
-        let endpoint = trimmed.isEmpty ? nil : URL(string: trimmed)
+        guard !trimmed.isEmpty else { return .success(nil) }
+        guard !trimmed.contains(where: \.isWhitespace),
+              let components = URLComponents(string: trimmed),
+              let scheme = components.scheme?.lowercased(),
+              scheme == "http" || scheme == "https",
+              let host = components.host,
+              !host.isEmpty,
+              let url = components.url else {
+            return .failure(.invalidCollectorURL(trimmed))
+        }
+        return .success(url)
+    }
+
+    public func makeSite(sortOrder: Int, preservingLastSeen: Date? = nil) -> Site {
+        let endpoint = (try? validateCollectorURL().get()) ?? nil
         return Site(
             id: id,
             name: name.trimmingCharacters(in: .whitespacesAndNewlines),
             kind: kind,
             connectivity: connectivity,
-            lastSeen: nil,
+            lastSeen: preservingLastSeen,
             collectorEndpoint: endpoint,
             sortOrder: sortOrder
         )
@@ -167,5 +188,13 @@ public enum DashboardFormatting {
             return String(format: "%.1f KB/s", rate / 1024)
         }
         return String(format: "%.0f B/s", rate)
+    }
+
+    public static func formatByteCount(_ bytes: UInt64) -> String {
+        let d = Double(bytes)
+        if d >= 1_073_741_824 { return String(format: "%.1f GB", d / 1_073_741_824) }
+        if d >= 1_048_576 { return String(format: "%.1f MB", d / 1_048_576) }
+        if d >= 1024 { return String(format: "%.0f KB", d / 1024) }
+        return "\(bytes) B"
     }
 }

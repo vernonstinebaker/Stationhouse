@@ -147,10 +147,13 @@ public struct StatV2Parser: Sendable {
             negative = true
             digits = token.dropFirst()
         }
-        guard isDigits(digits), let magnitude = UInt32(String(digits)) else {
+        guard isDigits(digits) else {
             throw StatV2ParseError.invalidNumber(field: "temp_c")
         }
-        let value = negative ? -Int32(magnitude) : Int32(magnitude)
+        guard let magnitude = UInt64(String(digits)), magnitude <= 150 else {
+            throw StatV2ParseError.outOfRange(field: "temp_c")
+        }
+        let value = negative ? -Int64(magnitude) : Int64(magnitude)
         guard value >= -50, value <= 150 else {
             throw StatV2ParseError.outOfRange(field: "temp_c")
         }

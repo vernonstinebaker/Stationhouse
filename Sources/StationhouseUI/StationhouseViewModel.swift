@@ -86,6 +86,7 @@ public final class StationhouseViewModel {
     public var searchText: String = ""
     public var isRefreshing: Bool = false
     public var lastErrorMessage: String? = nil
+    public var isStoreCorrupted: Bool = false
     public var isEmptyStateForced: Bool = false
     public var isDemoMode: Bool = false
     public var tailscaleStatusNote: String? = nil
@@ -94,6 +95,8 @@ public final class StationhouseViewModel {
     public var sites: [Site]
     public var devices: [DeviceNode]
     public var classifier: DeviceClassifier
+    public var deviceIDAliases: [String: String] = [:]
+    public var controlOptIns: [String: ControlCapability] = [:]
     public var tailscalePeers: [TailscalePeer]
     public var trafficSeries: [TrafficSample]
     public var trafficSeriesByPeer: [String: [TrafficSample]] = [:]
@@ -193,15 +196,40 @@ public final class StationhouseViewModel {
             self.activityEvents = DemoFixtureData.activityEvents()
             self.selectedSiteID = "site-primary"
         } else {
-            let loaded = (try? storeFile.load()) ?? .empty()
+            let loaded: StationhouseStore
+            do {
+                loaded = try storeFile.load()
+                self.isStoreCorrupted = false
+            } catch let error as StoreLoadError {
+                loaded = .empty()
+                self.isStoreCorrupted = true
+                switch error {
+                case .corruptFile(let backupURL, _):
+                    if let backupURL {
+                        self.lastErrorMessage = "Saved store was corrupt and preserved at \(backupURL.lastPathComponent). Fix or remove it before saving."
+                    } else {
+                        self.lastErrorMessage = "Saved store was corrupt and could not be decoded. Overwriting is paused to protect your data."
+                    }
+                }
+            } catch {
+                loaded = .empty()
+                self.isStoreCorrupted = true
+                self.lastErrorMessage = "Failed to load saved store: \(error.localizedDescription)"
+            }
             self.sites = loaded.sites
             self.devices = loaded.devices
             self.classifier = loaded.classifier
+            self.deviceIDAliases = loaded.deviceIDAliases
+            self.controlOptIns = loaded.controlOptIns
             self.tailscalePeers = []
             self.trafficSeries = []
             self.telemetryByDevice = [:]
             self.localAIStatuses = []
-            self.activityEvents = []
+            self.activityEvents = loaded.activityEvents
+            for event in loaded.activityEvents {
+                // Seed transition memory without re-emitting
+                _ = event
+            }
             self.selectedSiteID = nil
             if self.sites.isEmpty {
                 self.sites = [
@@ -266,7 +294,8 @@ public final class StationhouseViewModel {
     public func aiStatuses(for device: DeviceNode) -> [LocalAIStatus] {
         localAIStatuses.filter { status in
             if let hostID = status.hostDeviceID {
-                return hostID == device.id
+                if hostID == device.id { return true }
+                if let canonical = deviceIDAliases[hostID], canonical == device.id { return true }
             }
             if isDemoMode {
                 if device.id == "dev-desk-mini" && status.endpointID == "mlx-local" { return true }
@@ -323,12 +352,14 @@ public final class StationhouseViewModel {
         // Red-team guard: prevent overlapping concurrent refresh runs
         guard !isRefreshing else { return }
         isRefreshing = true
-        lastErrorMessage = nil
+        defer { isRefreshing = false }
+        if !isStoreCorrupted {
+            lastErrorMessage = nil
+        }
         let sampleTime = Date()
 
         if isDemoMode {
             try? await Task.sleep(for: .milliseconds(200))
-            isRefreshing = false
             return
         }
 
@@ -337,12 +368,6 @@ public final class StationhouseViewModel {
         localAIStatuses = result.aiStatuses
         arpEntryCount = result.arpEntries.count
         bonjourRecordCount = result.bonjourRecords.count
-        for (id, rtt) in result.latencyMSByDeviceID {
-            latencyMSByDevice[id] = rtt
-        }
-        for (id, snap) in result.telemetryByDeviceID {
-            telemetryByDevice[id] = snap
-        }
 
         var observations: [DiscoveryObservation] = []
         var selfHostName: String? = nil
@@ -583,35 +608,96 @@ public final class StationhouseViewModel {
             ))
         }
 
-        // Cross-protocol deduplication via Union-Find
-        let mergeResult = DeviceDeduplicator.mergeWithMetadata(observations: observations, classifier: classifier)
-        let merged = mergeResult.nodes
-        for node in merged {
+        applyDiscoveryCycle(
+            observations: observations,
+            at: sampleTime,
+            rawLatencyByID: result.latencyMSByDeviceID,
+            rawTelemetryByID: result.telemetryByDeviceID
+        )
+        persist()
+    }
+
+    /// Merges one discovery cycle with canonical stable IDs, alias/override
+    /// migration, control opt-in reapplication, offline retention, and
+    /// canonicalized RTT/telemetry maps.
+    public func applyDiscoveryCycle(
+        observations: [DiscoveryObservation],
+        at sampleTime: Date,
+        rawLatencyByID: [String: Double] = [:],
+        rawTelemetryByID: [String: StatV2Snapshot] = [:]
+    ) {
+        let mergeResult = DeviceDeduplicator.mergeWithMetadata(
+            observations: observations,
+            classifier: classifier,
+            existingAliases: deviceIDAliases,
+            controlOptIns: controlOptIns
+        )
+        deviceIDAliases = mergeResult.updatedAliases
+
+        // Migrate any overrides that consolidated onto a canonical ID
+        for (canonicalID, categoryID) in mergeResult.migratedOverrides {
+            if classifier.manualOverrides[canonicalID] == nil {
+                try? classifier.setManualOverride(deviceID: canonicalID, categoryID: categoryID)
+            }
+        }
+
+        // Remap latency & telemetry onto canonical merged device IDs
+        for (rawID, rtt) in rawLatencyByID {
+            let canonical = mergeResult.aliasToCanonicalID[rawID] ?? deviceIDAliases[rawID] ?? rawID
+            latencyMSByDevice[canonical] = rtt
+        }
+        for (rawID, snap) in rawTelemetryByID {
+            let canonical = mergeResult.aliasToCanonicalID[rawID] ?? deviceIDAliases[rawID] ?? rawID
+            telemetryByDevice[canonical] = snap
+        }
+
+        // Retain tracked offline/sleeping devices from previous cycles
+        let reconciled = DeviceReconciler.reconcile(
+            previous: devices,
+            incoming: mergeResult.nodes,
+            at: sampleTime
+        )
+        for node in reconciled {
             activityLog.record(device: node, at: sampleTime)
         }
 
-        if !merged.isEmpty {
-            devices = merged
-            ipAddressesByDeviceID = mergeResult.ipAddressesByDeviceID
-            mdnsServicesByDeviceID = mergeResult.mdnsServicesByDeviceID
-            if selectedSiteID != nil, scopedDevices.isEmpty {
-                selectedSiteID = nil
-            }
+        devices = reconciled
+        for (id, ips) in mergeResult.ipAddressesByDeviceID {
+            ipAddressesByDeviceID[id] = ips
         }
+        for (id, svcs) in mergeResult.mdnsServicesByDeviceID {
+            mdnsServicesByDeviceID[id] = svcs
+        }
+
+        // Never kick the user out of an empty or dormant site; only clear if deleted
+        if let selectedSiteID, !sites.contains(where: { $0.id == selectedSiteID }) {
+            self.selectedSiteID = nil
+        }
+
         activityEvents = activityLog.events.reversed()
-        persist()
-        isRefreshing = false
     }
 
     public func saveSiteDraft(_ draft: SiteEditorDraft) {
         let trimmed = draft.name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
+        guard !trimmed.isEmpty else {
+            lastErrorMessage = "Site name cannot be empty."
+            return
+        }
+        if case .failure(let err) = draft.validateCollectorURL() {
+            switch err {
+            case .invalidCollectorURL(let bad):
+                lastErrorMessage = "Invalid collector URL '\(bad)'. Use http:// or https:// with a valid host."
+            case .emptyName:
+                lastErrorMessage = "Site name cannot be empty."
+            }
+            return
+        }
         if let idx = sites.firstIndex(where: { $0.id == draft.id }) {
-            let order = sites[idx].sortOrder
-            sites[idx] = draft.makeSite(sortOrder: order)
+            let existing = sites[idx]
+            sites[idx] = draft.makeSite(sortOrder: existing.sortOrder, preservingLastSeen: existing.lastSeen)
         } else {
             let nextOrder = (sites.map(\.sortOrder).max() ?? -1) + 1
-            sites.append(draft.makeSite(sortOrder: nextOrder))
+            sites.append(draft.makeSite(sortOrder: nextOrder, preservingLastSeen: nil))
         }
         persist()
         siteEditorDraft = nil
@@ -619,6 +705,15 @@ public final class StationhouseViewModel {
 
     public func deleteSite(id: String) {
         sites.removeAll { $0.id == id }
+        let removedIDs = Set(devices.filter { $0.siteID == id }.map(\.id))
+        devices.removeAll { $0.siteID == id }
+        for devID in removedIDs {
+            telemetryByDevice[devID] = nil
+            latencyMSByDevice[devID] = nil
+            ipAddressesByDeviceID[devID] = nil
+            mdnsServicesByDeviceID[devID] = nil
+            scannedPortsByDeviceID[devID] = nil
+        }
         if selectedSiteID == id { selectedSiteID = sites.first?.id }
         persist()
     }
@@ -676,6 +771,7 @@ public final class StationhouseViewModel {
         } else {
             devices[idx].control = devices[idx].control.optedIn()
         }
+        controlOptIns[deviceID] = devices[idx].control
         persist()
     }
 
@@ -691,8 +787,21 @@ public final class StationhouseViewModel {
     }
 
     private func persist() {
-        let store = StationhouseStore(savedAt: Date(), sites: sites, devices: devices, classifier: classifier)
-        try? storeFile.save(store)
+        guard !isStoreCorrupted else { return }
+        let store = StationhouseStore(
+            savedAt: Date(),
+            sites: sites,
+            devices: devices,
+            classifier: classifier,
+            deviceIDAliases: deviceIDAliases,
+            controlOptIns: controlOptIns,
+            activityEvents: Array(activityEvents.prefix(200))
+        )
+        do {
+            try storeFile.save(store)
+        } catch {
+            lastErrorMessage = "Failed to save store: \(error.localizedDescription)"
+        }
     }
 
     public static var appVersionDisplay: String {

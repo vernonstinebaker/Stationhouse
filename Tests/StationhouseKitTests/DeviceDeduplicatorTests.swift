@@ -145,7 +145,7 @@ struct DeviceDeduplicatorTests {
         let merged = DeviceDeduplicator.merge(observations: [arp, mdns, localAI, ts])
         #expect(merged.count == 1)
         let node = merged[0]
-        #expect(node.id == "ts-node-self")
+        #expect(node.id == "mac-a483e7112233")
         #expect(node.capabilities.contains(.tailscalePeer))
         #expect(node.capabilities.contains(.localAI))
         #expect(node.hardware?.contains("Tailscale") == true)
@@ -197,7 +197,7 @@ struct DeviceDeduplicatorTests {
         )
         let merged = DeviceDeduplicator.merge(observations: [arp, ts], classifier: classifier)
         #expect(merged.count == 1)
-        #expect(merged[0].id == "ts-living-box")
+        #expect(merged[0].id == "mac-aabbccddee01")
         #expect(merged[0].effectiveCategory == DeviceCategory.media.id)
         #expect(merged[0].categorySource == .manual)
     }
@@ -404,7 +404,7 @@ struct DeviceDeduplicatorTests {
         let merged = DeviceDeduplicator.merge(observations: [arp, miio])
         #expect(merged.count == 1)
         let node = merged[0]
-        #expect(node.id == "miio-0a1b2c3d")
+        #expect(node.id == "mac-50ec50112233")
         #expect(node.effectiveCategory == DeviceCategory.home.id)
         #expect(node.hardware?.contains("MiIO") == true)
         #expect(node.hardware?.contains("LAN") == true)

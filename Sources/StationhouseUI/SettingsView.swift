@@ -9,6 +9,8 @@ import StationhouseKit
 public struct SettingsView: View {
     @Bindable var viewModel: StationhouseViewModel
     @Namespace private var sectionHighlight
+    @State private var pendingDeleteSite: Site? = nil
+    @State private var pendingDeleteCategory: DeviceCategory? = nil
 
     public init(viewModel: StationhouseViewModel) {
         self.viewModel = viewModel
@@ -80,6 +82,38 @@ public struct SettingsView: View {
                     onCancel: { viewModel.categoryEditorDraft = nil }
                 )
             }
+        }
+        .confirmationDialog(
+            "Delete Site?",
+            isPresented: Binding(
+                get: { pendingDeleteSite != nil },
+                set: { if !$0 { pendingDeleteSite = nil } }
+            ),
+            presenting: pendingDeleteSite
+        ) { site in
+            Button("Delete \(site.name)", role: .destructive) {
+                viewModel.deleteSite(id: site.id)
+                pendingDeleteSite = nil
+            }
+            Button("Cancel", role: .cancel) { pendingDeleteSite = nil }
+        } message: { site in
+            Text("This removes \(site.name) and its associated devices from Stationhouse.")
+        }
+        .confirmationDialog(
+            "Delete Category?",
+            isPresented: Binding(
+                get: { pendingDeleteCategory != nil },
+                set: { if !$0 { pendingDeleteCategory = nil } }
+            ),
+            presenting: pendingDeleteCategory
+        ) { category in
+            Button("Delete \(category.displayName)", role: .destructive) {
+                viewModel.deleteCustomCategory(id: category.id)
+                pendingDeleteCategory = nil
+            }
+            Button("Cancel", role: .cancel) { pendingDeleteCategory = nil }
+        } message: { category in
+            Text("Devices assigned to \(category.displayName) will revert to their automatic category.")
         }
     }
 
@@ -159,7 +193,7 @@ public struct SettingsView: View {
                         .help("Edit \(site.name)")
 
                         Button {
-                            viewModel.deleteSite(id: site.id)
+                            pendingDeleteSite = site
                         } label: {
                             Image(systemName: "trash")
                                 .font(.system(size: 12, weight: .semibold))
@@ -222,7 +256,7 @@ public struct SettingsView: View {
                         .accessibilityLabel("Edit \(category.displayName)")
 
                         Button {
-                            viewModel.deleteCustomCategory(id: category.id)
+                            pendingDeleteCategory = category
                         } label: {
                             Image(systemName: "trash")
                                 .font(.system(size: 12, weight: .semibold))

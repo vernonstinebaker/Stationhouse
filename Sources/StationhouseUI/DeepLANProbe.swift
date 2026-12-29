@@ -480,10 +480,9 @@ public enum DeepLANProbe {
         return nil
     }
 
-    private static func extractHTMLTitle(from html: String) -> String? {
-        let lower = html.lowercased()
-        guard let startRange = lower.range(of: "<title>"),
-              let endRange = lower.range(of: "</title>", range: startRange.upperBound..<lower.endIndex) else {
+    static func extractHTMLTitle(from html: String) -> String? {
+        guard let startRange = html.range(of: "<title>", options: .caseInsensitive),
+              let endRange = html.range(of: "</title>", options: .caseInsensitive, range: startRange.upperBound..<html.endIndex) else {
             return nil
         }
         let raw = html[startRange.upperBound..<endRange.lowerBound]

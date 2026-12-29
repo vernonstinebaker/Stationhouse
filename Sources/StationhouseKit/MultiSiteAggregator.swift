@@ -26,7 +26,15 @@ public enum MultiSiteAggregator {
                     node.parentID = namespacedID(siteID: snapshot.siteID, deviceID: parent)
                 }
                 if let classifier {
-                    node = classifier.classify(node, hints: ClassificationHints(deviceKind: node.kind, name: node.name))
+                    // Preserve snapshot's richer autoCategory (derived from vendor/mDNS hints)
+                    // and only overlay valid manual category overrides.
+                    if let manual = classifier.manualOverrides[node.id], classifier.category(id: manual) != nil {
+                        node.manualCategoryOverride = manual
+                    } else if let existingManual = node.manualCategoryOverride, classifier.category(id: existingManual) != nil {
+                        node.manualCategoryOverride = existingManual
+                    } else if classifier.category(id: node.autoCategory) == nil {
+                        node = classifier.classify(node, hints: ClassificationHints(deviceKind: node.kind, name: node.name))
+                    }
                 }
                 result.append(node)
             }
